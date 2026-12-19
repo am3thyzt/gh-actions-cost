@@ -1,0 +1,39 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository. For humans, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Project
+
+`gh-actions-cost`: a Go GitHub CLI extension that measures GitHub Actions usage (minutes and cost) for a personal account. Not implemented yet; only the scaffold exists. Treat features in the README as **Planned** unless the code exists.
+
+## Layout
+
+See [docs/en/architecture.md](docs/en/architecture.md). In short:
+
+- `main.go` (root): only calls `cmd.Execute()`. Keep it at the root; gh-extension-precompile builds the root.
+- `cmd/`: cobra commands; flags → `Options` struct → `run` function.
+- `internal/github` (API via go-gh), `internal/usage` (pure aggregation), `internal/output` (table/json/csv).
+- `testdata/`: sample API responses. No `pkg/`.
+
+## Commands
+
+```sh
+go vet ./...
+go build ./...
+go test ./...
+go build && gh extension install .   # try it locally
+```
+
+CI (`test` job) runs `go vet`, `go build` and `go test`. Keep it passing.
+
+## Rules
+
+- **English first.** Code comments, docs and templates are written in English; Go comments follow Go doc comment style. When a document needs Japanese, put it in `docs/ja/` (mirroring `docs/en/`) or in a short Japanese section of the same file.
+- **Conventional Commits** for commit messages and PR titles: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; optional scope and `!`. The `pr-title` check enforces this.
+- **Never push directly to `main`.** Work on a branch and open a PR. PRs are squash-merged.
+- **GitHub Actions:**
+  - Pin every action to a full 40-character commit SHA with the version in a comment, for example `uses: actions/checkout@<sha> # v7.0.1`. Look up the SHA from the action's tags.
+  - Only GitHub-owned actions, `googleapis/release-please-action` and `cli/gh-extension-precompile` are allowed.
+  - Default workflow permissions are read-only; grant the minimum `permissions` per workflow or job.
+  - Pass untrusted values such as PR titles through `env`, never `${{ }}` inside `run`.
+- Do not change repository settings or rulesets.
