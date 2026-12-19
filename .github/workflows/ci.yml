@@ -6,7 +6,7 @@ permissions:
   contents: read
 
 jobs:
-  # ジョブ ID "test" は main のルールセットの必須チェック名と一致させること
+  # The job ID "test" must match the required status check in the main ruleset.
   test:
     runs-on: ubuntu-latest
     steps:

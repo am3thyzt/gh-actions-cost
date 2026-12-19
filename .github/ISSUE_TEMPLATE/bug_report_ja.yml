@@ -1,0 +1,49 @@
+name: バグ報告（日本語）
+description: 期待どおりに動かないことを報告する
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        バグの報告ありがとうございます。脆弱性はここではなく Private vulnerability reporting で報告してください。
+  - type: textarea
+    id: description
+    attributes:
+      label: 何が起きたか
+      description: バグの内容を具体的に書いてください。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順
+      placeholder: |
+        1. `gh actions-cost ...` を実行する
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待する動作
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 拡張のバージョン
+      description: "`gh extension list` の出力"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 環境
+      description: OS と `gh --version` の出力
+  - type: textarea
+    id: logs
+    attributes:
+      label: ログ
+      description: 関係する出力。トークンなどの秘密情報は消してください。
+      render: shell

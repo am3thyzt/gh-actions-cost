@@ -1,0 +1,30 @@
+name: pr-title
+on:
+  pull_request:
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+
+permissions: {}
+
+jobs:
+  # Add the job ID "pr-title" to the required status checks in the main ruleset.
+  pr-title:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check Conventional Commits
+        env:
+          # Pass the title through env, never inline ${{ }} in run, to prevent script injection.
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|docs|refactor|perf|test|build|ci|chore|revert)(\([^()[:space:]]+\))?!?: [^[:space:]].*$'
+          if [[ "$PR_TITLE" =~ $pattern ]]; then
+            echo "OK: PR title follows Conventional Commits."
+            exit 0
+          fi
+          echo "::error title=Invalid PR title::The PR title must follow Conventional Commits (e.g. feat(cli): add --json, fix!: drop old flag)."
+          echo "Allowed types: feat, fix, docs, refactor, perf, test, build, ci, chore, revert. Scope and ! are optional."
+          exit 1
