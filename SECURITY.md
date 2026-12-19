@@ -1,15 +1,23 @@
-# セキュリティポリシー
+# Security Policy
 
-## 脆弱性の報告
+## Reporting a vulnerability
 
-脆弱性を見つけた場合は、公開の Issue や Pull Request には書かず、GitHub の **Private vulnerability reporting** で報告してください。
+Please do not report security vulnerabilities through public issues or pull requests. Use GitHub's **Private vulnerability reporting** instead:
 
-1. このリポジトリの **Security** タブを開く
-2. **Report a vulnerability** を選ぶ
-3. 再現手順、影響範囲、確認したバージョンを書いて送信する
+1. Open the **Security** tab of this repository.
+2. Click **Report a vulnerability**.
+3. Describe the steps to reproduce, the impact, and the version you tested, then submit the report.
 
-詳しくは GitHub のドキュメント「[リポジトリのセキュリティ脆弱性を非公開で報告する](https://docs.github.com/ja/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)」を参照してください。
+For details, see [Privately reporting a security vulnerability](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability).
 
-## サポート対象のバージョン
+## Supported versions
 
-最新のリリースのみを対象に修正します。
+Only the latest release receives security fixes.
+
+---
+
+## 日本語
+
+脆弱性は公開の Issue や Pull Request には書かず、GitHub の **Private vulnerability reporting**（**Security** タブ → **Report a vulnerability**）で報告してください。再現手順、影響範囲、確認したバージョンを書いてください。修正は最新のリリースのみが対象です。
+
+詳しくは「[リポジトリのセキュリティ脆弱性を非公開で報告する](https://docs.github.com/ja/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)」を参照してください。

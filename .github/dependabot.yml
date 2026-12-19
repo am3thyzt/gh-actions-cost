@@ -5,7 +5,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      # PR タイトルが Conventional Commits（chore(deps): ...）になるようにする
+      # Makes PR titles follow Conventional Commits (chore(deps): ...).
       prefix: "chore(deps)"
     groups:
       gomod-minor-and-patch:

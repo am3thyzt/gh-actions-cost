@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability / 脆弱性の報告
+    url: https://github.com/am3thyzt/gh-actions-cost/security/advisories/new
+    about: Please report vulnerabilities privately through Private vulnerability reporting, not in a public issue. / 脆弱性は公開の Issue ではなく Private vulnerability reporting で報告してください。

@@ -1,9 +1,10 @@
-<!-- PR タイトルは Conventional Commits 形式にしてください（例: feat(cli): add --json）。pr-title チェックで検査されます。 -->
+<!-- The PR title must follow Conventional Commits (e.g. feat(cli): add --json). It is checked by the pr-title workflow. -->
+<!-- 日本語で書いても構いません。 / Feel free to write in Japanese. -->
 
-## 変更内容
+## Changes
 
 -
 
-## 確認方法
+## How to test
 
 -

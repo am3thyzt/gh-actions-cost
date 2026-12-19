@@ -1,0 +1,27 @@
+name: 機能要望（日本語）
+description: 新しい機能や改善を提案する
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 解決したい課題
+      description: この機能でどんな課題が解決しますか？
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: 提案する解決策
+      description: どう動いてほしいですか？コマンドや出力の例があると助かります。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 検討したほかの方法
+  - type: textarea
+    id: context
+    attributes:
+      label: そのほかの情報

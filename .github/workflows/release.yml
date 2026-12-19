@@ -3,14 +3,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "バイナリを添付するリリースのタグ（例: v0.1.0）"
+        description: "Release tag to attach the binaries to (e.g. v0.1.0)"
         required: true
         type: string
-  # release-please.yml から呼ばれる（release-please が作ったタグでは tag push のワークフローが起動しないため）
+  # Called from release-please.yml: tags created by release-please do not trigger tag push workflows.
   workflow_call:
     inputs:
       tag:
-        description: "バイナリを添付するリリースのタグ（例: v0.1.0）"
+        description: "Release tag to attach the binaries to (e.g. v0.1.0)"
         required: true
         type: string
 

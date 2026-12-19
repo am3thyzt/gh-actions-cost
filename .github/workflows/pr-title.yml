@@ -10,14 +10,14 @@ on:
 permissions: {}
 
 jobs:
-  # ジョブ ID "pr-title" をルールセットの必須チェックに追加して使う
+  # Add the job ID "pr-title" to the required status checks in the main ruleset.
   pr-title:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - name: Check Conventional Commits
         env:
-          # タイトルは run に直接埋め込まず env で渡す（スクリプトインジェクション対策）
+          # Pass the title through env, never inline ${{ }} in run, to prevent script injection.
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           pattern='^(feat|fix|docs|refactor|perf|test|build|ci|chore|revert)(\([^()[:space:]]+\))?!?: [^[:space:]].*$'
@@ -25,6 +25,6 @@ jobs:
             echo "OK: PR title follows Conventional Commits."
             exit 0
           fi
-          echo "::error title=Invalid PR title::PR タイトルは Conventional Commits 形式にしてください（例: feat(cli): add --json / fix!: drop old flag）"
-          echo "type: feat, fix, docs, refactor, perf, test, build, ci, chore, revert（スコープと ! は任意）"
+          echo "::error title=Invalid PR title::The PR title must follow Conventional Commits (e.g. feat(cli): add --json, fix!: drop old flag)."
+          echo "Allowed types: feat, fix, docs, refactor, perf, test, build, ci, chore, revert. Scope and ! are optional."
           exit 1
