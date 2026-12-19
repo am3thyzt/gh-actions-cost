@@ -42,3 +42,9 @@ Issue と Pull Request は日本語で書いても構いません。
 - **テスト:** `go vet ./...` と `go test ./...`（CI の `test` ジョブと同じ）。
 - **PR:** タイトルは Conventional Commits 形式にしてください（`pr-title` チェックで検査します）。マージは **squash のみ**なので、PR タイトルがそのまま `main` のコミットメッセージになり、release-please の変更履歴とバージョンに使われます。
 - 脆弱性は Issue や PR に書かず、[SECURITY.md](SECURITY.md) の方法で報告してください。
+
+## Dependencies / 依存関係
+
+Prefer the standard library. For new dependencies, explain the benefit, maintenance activity, license, security history, transitive dependencies and binary size impact. Around 5,000 stars is a guideline. Explain exceptions such as GitHub's official go-gh client.
+
+標準ライブラリを優先します。依存追加時は利点、保守状況、ライセンス、脆弱性への対応、間接依存、バイナリサイズへの影響を説明してください。スター約5,000件は目安です。公式の go-gh など例外には理由を添えます。
