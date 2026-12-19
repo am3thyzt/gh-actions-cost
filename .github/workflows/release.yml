@@ -1,19 +1,43 @@
 name: release
 on:
-  push:
-    tags:
-      - "v*"
-permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "バイナリを添付するリリースのタグ（例: v0.1.0）"
+        required: true
+        type: string
+  # release-please.yml から呼ばれる（release-please が作ったタグでは tag push のワークフローが起動しないため）
+  workflow_call:
+    inputs:
+      tag:
+        description: "バイナリを添付するリリースのタグ（例: v0.1.0）"
+        required: true
+        type: string
+
+permissions: {}
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
+      - name: Validate tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::invalid tag: $TAG"
+            exit 1
+          fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
       - uses: cli/gh-extension-precompile@76961aa3bd1123d0a6fd42d0a41aca0696937c39 # v2.2.0
         with:
+          release_tag: ${{ inputs.tag }}
           generate_attestations: true
           go_version_file: go.mod
