@@ -27,6 +27,8 @@ CI runs the same commands (`test` job).
 
 ## Pull requests
 
+The [size workflow](.github/workflows/pr-size.yml) labels each PR using additions plus deletions against its own base, including tests, docs and go.sum. At 1,001 lines the [PR skill](.agents/skills/pr/SKILL.md) asks about splitting into a native stack. The label is advisory. The workflow never comments or fails a PR for its size.
+
 - The PR title must follow [Conventional Commits](https://www.conventionalcommits.org/): `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`, with an optional scope and `!` (for example `feat(usage): add --format csv`). The `pr-title` check enforces this.
 - PRs are merged with **squash only**, so the PR title becomes the commit message on `main` and drives the changelog and version (release-please).
 - Do not report security vulnerabilities in issues or PRs. See [SECURITY.md](SECURITY.md).
@@ -34,6 +36,8 @@ CI runs the same commands (`test` job).
 ---
 
 ## 日本語
+
+PR ごとに比較先との差分（追加行数＋削除行数）でサイズラベルを自動更新します。テスト、文書、go.sum も含みます。1,001 行以上の場合は PR 作成前にスキルが分割案を提示して判断を待ちます。CI はサイズを理由にコメントやマージ制限を行いません。
 
 Issue と Pull Request は日本語で書いても構いません。
 
