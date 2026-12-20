@@ -1,0 +1,15 @@
+{
+  "usageItems": [
+    {
+      "date": "2026-06-03T00:00:00Z",
+      "product": "actions",
+      "sku": "actions_macos",
+      "quantity": 5,
+      "unitType": "Minutes",
+      "pricePerUnit": 0.062,
+      "grossAmount": 0.31,
+      "discountAmount": 0,
+      "netAmount": 0.31
+    }
+  ]
+}

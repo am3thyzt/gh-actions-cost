@@ -56,6 +56,7 @@ type Client struct {
 
 	mu      sync.Mutex
 	account *Account
+	cache   snapshotCache
 }
 
 // New returns a Client. It does not make any request.
@@ -89,7 +90,7 @@ func New(opts Options) (*Client, error) {
 	if now == nil {
 		now = time.Now
 	}
-	return &Client{rest: rest, host: host, now: now}, nil
+	return &Client{rest: rest, host: host, now: now, cache: snapshotCache{}}, nil
 }
 
 // Host returns the normalized GitHub host.

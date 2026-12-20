@@ -1,0 +1,39 @@
+{
+  "usageItems": [
+    {
+      "date": "2026-06-01T00:00:00Z",
+      "product": "actions",
+      "sku": "actions_linux",
+      "quantity": 12,
+      "unitType": "Minutes",
+      "pricePerUnit": 0.006,
+      "grossAmount": 0.072,
+      "discountAmount": 0.072,
+      "netAmount": 0,
+      "repositoryName": "demo-app"
+    },
+    {
+      "date": "2026-06-02T00:00:00Z",
+      "product": "actions",
+      "sku": "actions_storage",
+      "quantity": 0.75,
+      "unitType": "GigabyteHours",
+      "pricePerUnit": 0.0003,
+      "grossAmount": 0.000225,
+      "discountAmount": 0,
+      "netAmount": 0.000225,
+      "repositoryName": "sample-lib"
+    },
+    {
+      "date": "2026-06-02T00:00:00Z",
+      "product": "copilot",
+      "sku": "copilot_premium_request",
+      "quantity": 3,
+      "unitType": "Requests",
+      "pricePerUnit": 0.04,
+      "grossAmount": 0.12,
+      "discountAmount": 0.12,
+      "netAmount": 0
+    }
+  ]
+}
