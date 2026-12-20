@@ -1,0 +1,57 @@
+name: pr-size
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+concurrency:
+  group: pr-size-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      issues: write
+    steps:
+      # Metadata only. Never check out or execute PR code with this token.
+      - name: Update the size label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          # Read current totals so queued events cannot restore an older size.
+          pr=$(gh api "$repo/pulls/$PR_NUMBER")
+          lines=$(jq -er '(.additions | numbers) + (.deletions | numbers)' <<< "$pr")
+          if   (( lines < 50 ));    then size=XS  color=c2e0c6
+          elif (( lines <= 100 ));  then size=S   color=7bd88f
+          elif (( lines <= 300 ));  then size=M   color=fbca04
+          elif (( lines <= 600 ));  then size=L   color=ffab54
+          elif (( lines <= 1000 )); then size=XL  color=e86f47
+          else                           size=XXL color=b60205
+          fi
+          target="size:$size"
+          echo "$lines changed lines → $target"
+          labels="$repo/issues/$PR_NUMBER/labels"
+          if ! jq -e --arg name "$target" 'any(.labels[]; .name == $name)' <<< "$pr" >/dev/null; then
+            # Another PR may create the same repository label concurrently.
+            gh api --silent "$repo/labels/$target" 2>/dev/null ||
+              gh api --silent "$repo/labels" -f name="$target" -f color="$color" ||
+              gh api --silent "$repo/labels/$target"
+            gh api --silent "$labels" -f "labels[]=$target"
+          fi
+
+          # Preserve all unrelated labels, including any added during this run.
+          for old in size:{XS,S,M,L,XL,XXL}; do
+            if [[ "$old" != "$target" ]] &&
+              jq -e --arg name "$old" 'any(.labels[]; .name == $name)' <<< "$pr" >/dev/null; then
+              gh api --silent -X DELETE "$labels/$old"
+            fi
+          done
