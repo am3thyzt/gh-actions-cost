@@ -14,7 +14,7 @@ body:
     id: solution
     attributes:
       label: Proposed solution
-      description: How should it work? Example commands or output are welcome.
+      description: How should it work? Use fictional names, usage and amounts in examples. Omit credentials and billing screenshots.
     validations:
       required: true
   - type: textarea
