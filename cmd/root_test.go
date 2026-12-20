@@ -151,6 +151,8 @@ func TestInvalidInputsFailBeforeAPI(t *testing.T) {
 		{"--format", "xml"}, {"-f", "JSON"},
 		{"--format", "json", "--web"}, {"--format", "csv", "--tui"}, {"--format", "json", "--port", "0"},
 		{"--format", "json", "--no-open"}, {"--format", "json", "--budget", "0"}, {"-f", "csv", "-w"},
+		{"--format", "json", "--lang", "en"}, {"-f", "csv", "-l", "ja"},
+		{"--port", "9876"}, {"-p", "0"}, {"--tui", "--port", "9876"}, {"--no-open"}, {"--tui", "--no-open"},
 		{"--unknown"}, {"extra"},
 	}
 	for _, args := range cases {
@@ -174,7 +176,7 @@ func TestInvalidInputsFailBeforeAPI(t *testing.T) {
 func TestValidMonthsAndFlags(t *testing.T) {
 	for _, m := range []string{"2026-06", "2026-05", "2025-12", "1999-01"} {
 		h := newHarness(t)
-		if code := h.run("--format", "json", "--month", m, "--lang", "ja"); code != exitOK {
+		if code := h.run("--format", "json", "--month", m); code != exitOK {
 			t.Errorf("--month %s exit = %d: %s", m, code, h.stderr.String())
 		}
 		if got := h.client.periods[0].String(); got != m {
@@ -297,22 +299,22 @@ func TestParseOptions(t *testing.T) {
 		t.Errorf("opts = %+v", opts)
 	}
 
-	opts, err = parse(t, "--budget", "0", "-l", "ja", "-p", "65535")
+	opts, err = parse(t, "--budget", "0", "-l", "ja")
 	must(t, err)
-	if !opts.TUI || opts.Web || opts.Port != 65535 || opts.Budget == nil || !opts.Budget.IsZero() || opts.Lang != "ja" {
+	if !opts.TUI || opts.Web || opts.PortSet || opts.Budget == nil || !opts.Budget.IsZero() || opts.Lang != "ja" {
 		t.Errorf("opts = %+v", opts)
 	}
 	if opts.Period != (usage.Period{Year: 2026, Month: time.June}) {
 		t.Errorf("default period = %v", opts.Period)
 	}
 
-	opts, err = parse(t, "--web", "--tui", "--budget", "25.50")
+	opts, err = parse(t, "--web", "--tui", "--budget", "25.50", "-p", "65535", "--no-open")
 	must(t, err)
-	if !opts.TUI || !opts.Web || opts.Budget.String() != "25.5" {
+	if !opts.TUI || !opts.Web || opts.Budget.String() != "25.5" || opts.Port != 65535 || !opts.NoOpen {
 		t.Errorf("opts = %+v", opts)
 	}
 
-	opts, err = parse(t, "-f", "csv", "-m", "2026-01", "--lang", "en")
+	opts, err = parse(t, "-f", "csv", "-m", "2026-01")
 	must(t, err)
 	if opts.Format != "csv" || opts.Period.String() != "2026-01" {
 		t.Errorf("opts = %+v", opts)

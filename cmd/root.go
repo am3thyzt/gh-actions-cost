@@ -176,8 +176,8 @@ func addRootFlags(c *cobra.Command, f *rootFlags) {
 	fl.SortFlags = false
 	fl.BoolVar(&f.tui, "tui", false, "start the terminal UI (default view)")
 	fl.BoolVarP(&f.web, "web", "w", false, "start the local web dashboard; add --tui for both")
-	fl.IntVarP(&f.port, "port", "p", 0, "dashboard port, 0 lets the OS choose (0-65535)")
-	fl.BoolVar(&f.noOpen, "no-open", false, "do not open a browser; print the dashboard URL")
+	fl.IntVarP(&f.port, "port", "p", 0, "dashboard port with --web, 0 lets the OS choose (0-65535)")
+	fl.BoolVar(&f.noOpen, "no-open", false, "with --web, do not open a browser; print the dashboard URL")
 	fl.StringVarP(&f.lang, "lang", "l", "", "interface language: en or ja (default en)")
 	fl.StringVarP(&f.month, "month", "m", "", "UTC month as YYYY-MM (default the current UTC month)")
 	fl.StringVar(&f.budget, "budget", "", "local monthly target in USD for this run, e.g. 25.50")
@@ -264,9 +264,16 @@ func parseOptions(c *cobra.Command, f rootFlags, now time.Time) (Options, error)
 		default:
 			return Options{}, usageErrorf("invalid --format %q: use json or csv", f.format)
 		}
-		for _, name := range []string{"tui", "web", "port", "no-open", "budget"} {
+		for _, name := range []string{"tui", "web", "port", "no-open", "budget", "lang"} {
 			if changed(name) {
-				return Options{}, usageErrorf("--format cannot be combined with --%s: exports have no UI, server or budget", name)
+				return Options{}, usageErrorf("--format cannot be combined with --%s: exports have no UI, server, budget or language; remove --%s", name, name)
+			}
+		}
+	}
+	if !opts.Web {
+		for _, name := range []string{"port", "no-open"} {
+			if changed(name) {
+				return Options{}, usageErrorf("--%s only applies to the web dashboard: add --web or remove --%s", name, name)
 			}
 		}
 	}
