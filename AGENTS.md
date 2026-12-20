@@ -16,6 +16,10 @@ See [docs/en/architecture.md](docs/en/architecture.md). In short:
 - `internal/tui`, `internal/web` and `internal/i18n` share the same report and translations.
 - `testdata/`: sample API responses. No `pkg/`.
 
+## Billing verification
+
+Use the [billing-verification skill](.agents/skills/billing-verification/SKILL.md) for billing access checks, reconciliation and billing evidence updates. Keep tests and CI synthetic.
+
 ## Commands
 
 ```sh
