@@ -1,22 +1,112 @@
-# 個人アカウントの課金データ
+# Billing API
 
 [English](../en/billing.md)
 
-## 公式仕様で確認した取得元
+## 概要
 
-[個人用レポート](https://docs.github.com/en/rest/billing/usage#get-billing-usage-report-for-a-user)は拡張課金プラットフォームが対象です。両 API は GitHub App ユーザートークンまたは fine-grained PAT に対応し、**Plan の読み取り権限**が必要です。
+個人アカウントが対象です。確認日は 2026-12-20 です。各画面で月次データを共有する計画です。取得失敗を使用量ゼロとして扱いません。
+
+| Status | 根拠 |
+| --- | --- |
+| Verified | 実際の API で検証済み |
+| Documented | 公式ドキュメントで確認済み |
+| Derived | 検証済みの取得値から算出可能 |
+| Unavailable | 調査した公式資料で対応する取得手段を確認できない |
+| Unverified | 権限や証拠が不足しており未検証 |
+
+## 認証
+
+- **Verified** — 既存の GitHub CLI の OAuth 認証で `GET /user` はログイン名を返し、`plan` は省略されました。下記の月次 API はどちらも **404** で、`X-Accepted-OAuth-Scopes` に `user` を示しました。CLI はスコープ不足と診断しました。レポートの公式ステータス一覧には 404 がありません。以前の連携認証では両方とも 403 でした。
+- **Documented** — `gh auth status` で状態を確認し、`gh api user --jq .login` で現在のログイン名を取得します。非公開プロフィールを含む応答（OAuth・classic PAT では `read:user` または `user`）には `plan.name` が含まれ得ます。レポートは拡張課金プラットフォームが条件です。GitHub は新課金基盤を全ユーザー向けに提供しています。
+- **Documented** — 両 API とも **Plan の読み取り**を持つ fine-grained PAT と GitHub App の**ユーザー**トークンに対応します。インストールトークンの記載はありません。OAuth の `user` はプロフィール書き込みも含みます。権限拡大には事前に同意を得ます。
+- **Unverified** — OAuth 権限追加後、classic PAT、Plan 読み取りのみでの成功。PAT 必須とは判断できません。403 ではレート制限ヘッダー、トークン種別、権限、アカウントの対象条件を、404 ではログイン名と受け付けるスコープも確認します。認証情報やレポートをログに残しません。
+
+## API エンドポイント
+
+**Documented** — 認証中のログイン名と UTC の年月を明示します。
 
 ```http
 GET /users/{username}/settings/billing/usage?year=YYYY&month=M
 GET /users/{username}/settings/billing/usage/summary?year=YYYY&month=M&product=Actions
 ```
 
-1. 月別レポートの例には `usageItems[].date`、`repositoryName`、`product`、`sku`、`quantity`、`unitType` があります。Actions の分単位の行だけを日付・リポジトリ別に合計し、SKU も保持します。月指定で十分な粒度が得られるか `day` 指定と照合します。
-2. Actions の対象 SKU ごとに `grossAmount`、`discountAmount`、`netAmount` を別々に合計します。割引後の利用額と請求書の確定額を区別します。割引額だけでは追加クレジット適用額を特定できません。丸めは表示時に行います。
-3. [サマリー](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user)は公開プレビューで過去24か月が対象です。リポジトリ・SKU で絞り込み、SKU ごとの総量・割引対象量・差引量の照合に使います。レポートとの二重計上を避けます。
+両方とも `day` を指定できます。Summary は公開プレビューで過去24か月が対象です。`repository=owner/repo`、`product`、`sku` で絞り込めます。大文字小文字を区別しないと明記されているのは product だけです。レポートの取得可能期間は **Unverified** です。
 
-## 残る検証
+## レスポンスの構造
 
-今回の連携認証では両方とも HTTP 403 でした。通常の `gh auth` での可否は未確認です。対応する認証で完了日と月合計を GitHub Billing と照合し、ランナー種別、リポジトリ名の欠落、使用ゼロを検証します。公開するテストデータは架空のものに限ります。
+**Documented** — 公式例はどちらも `usageItems` 配列を持つ JSON オブジェクトです。Summary には `timePeriod` と `user` もあります。型は例に基づきます。
 
-公式の例からは無料枠上限、換算後の消費量、クレジット残高や充当内訳は確認できません。[予算 API](https://docs.github.com/en/rest/billing/budgets)には組織向けの記載があります。個人予算の取得元は未確認です。確認までは取得不可とし、ジョブ時間や割引総額から推定しません。
+| フィールド | JSON 型 | 意味 |
+| --- | --- | --- |
+| `date`, `repositoryName` | string | レポートの課金日と対象リポジトリ |
+| `product`, `sku`, `unitType` | string | 製品、課金区分、単位 |
+| `quantity` | number | レポートの計測量 |
+| `pricePerUnit` | number | 単位あたりの米ドル額 |
+| `grossAmount`, `discountAmount`, `netAmount` | number | 割引前、割引総額、課金対象利用額（米ドル） |
+| `grossQuantity`, `discountQuantity`, `netQuantity` | number | Summary の SKU ごとの総量、割引対象量、差引課金対象量 |
+
+公式例では SKU の表記が異なります（`Actions Linux` と `actions_linux`）。元の表記を保持し、欠損値と null は不明として扱います。
+
+## データ取得状況
+
+**Unverified** — 正常応答、追加フィールド、省略条件、フィルターの動作、前月の取得、応答サイズ、Billing 画面との照合は未確認です。エラー本文から使用量は判断できません。
+
+## 月間無料枠
+
+**Documented** — 計算資源のプラン内利用枠は米ドル建ての共有枠です。確認時の公式表では GitHub Free は月12ドル、Pro は月18ドルです。利用時に最新表を確認してください。従量課金期間は UTC 月初 0 時から翌月初直前までで、枠は周期の開始時にリセットされます。支払日は異なる場合があります。
+
+- 非公開リポジトリの標準ホストランナーは所有者の枠を消費します。クラウドサンドボックスの計算資源・メモリと優先順位なしで共有します。ストレージには別規則があります。
+- 公開リポジトリの標準ホストランナーとセルフホストランナーは枠を消費しません。公開リポジトリの大型ランナーは課金対象です。大型ランナーに枠を適用できるのは公式説明では Team と Enterprise Cloud です。
+- ワークフローの経過時間には待機や並列実行が影響します。GitHub は非公開のホスト実行で課金対象分数をジョブごとに切り上げて表示します。レポートの数量は SKU の単位に従います。対象の計算費は OS やサイズ別の単価で変わり、固定の OS 倍率から共有枠の消費額は復元できません。
+
+**Unavailable** — 両応答から個人の枠上限、実消費額、残高を直接得る方法は確認できません。上限と消費額を別途確認できれば、残額は上限－消費額、消費率は 100 × 消費額 ÷ 正の上限です。それ以外は N/A とします。**Unverified** — ランナー別の実行時間、数量、枠消費の照合。
+
+## 日別使用量
+
+**Unverified** — 使用実績のある完了日を UTC で選び、月次抽出と日指定の行・合計を比較し、日指定 Summary とも照合します。月初・月末と前月も確認します。欠落日、集計途中、未来日、確認済みのゼロを区別します。Actions 固有の反映時間保証は確認できません。
+
+## リポジトリ別内訳
+
+**Documented** — レポート例にはリポジトリ情報があります。返された名前で集計し、帰属不明分を別枠に保持します。リポジトリ指定の Summary と照合します。両方の例にワークフロー情報はありません。Runs・Jobs は別途実行時間を分析する段階まで保留します。
+
+## 追加クレジット
+
+**Unavailable** — 個人の Actions に使える汎用の追加ドルクレジット制度や公式の明細取得手段は確認できません。付与額、残高、期限、月別・日別・リポジトリ別充当額、共有範囲、プラン枠との適用順は **Unverified** です。Copilot AI credits は別制度です。同じ機能が AI credits と Actions 計算資源の両方を使う場合があります。割引総額を追加クレジットに帰属させません。
+
+## 予算
+
+**Documented** — 個人所有者は Billing 画面で予算を設定できます。確認した REST 予算 API は組織向けで、ユーザー単位の対象は Copilot AI credits です。製品・SKU を対象にでき、対応する場合はリポジトリ単位に設定できます。通知のみなら利用は継続し、停止設定ではしきい値到達時に Actions の追加従量利用を制限できます。作成前の支出は対象外になり得ます。
+
+**Unavailable** — 個人の Actions の月間予算、消化額、残額、消化率を取得する API は確認できません。手入力の目標はローカル比較用で GitHub の支出を制限できません。
+
+## 実際の請求額
+
+**Documented** — 課金レポートの対応列では同じ対象・精度で `grossAmount - discountAmount = netAmount` が成立します。割引にはプラン枠、公開標準、セルフホストの利用が含まれ得ます。差引額は対象範囲の従量利用額です。当月途中の値は暫定です。税、他製品、クレジット、調整額には別の根拠が必要です。**Unavailable** — これらの列からの確定支払額の取得。Payment history と発行済み領収書で照合します。
+
+## 集計規則
+
+**Unverified** — 正常応答の粒度を確認するまでの提案です。
+
+1. Actions をローカル抽出します。分数は分単位の行だけを合計し、SKU と単位を保持します。Actions 総額には分以外も含め、米ドルの各列を個別に合計し、表示時だけ丸めます。
+2. Summary は範囲、単位、SKU を合わせて比較し、両 API の値を加算しません。金額の等式は丸め前に確認します。
+3. 月末予測分数は完了日合計 ÷ 完了日数 × 暦日数です。確認済みのゼロを含め、欠落がある場合や完了日がない場合は非表示にします。
+
+## レート制限とキャッシュ
+
+**Documented** — 通常の認証ユーザーは原則毎時5,000件の枠を共有します。制限・再試行ヘッダーを監視します。両 API のパラメータにページ指定はありません。次ページの Link を確認し、検証子があれば条件付き GET を使います。認証済みの 304 は一次制限を消費しません。
+
+**Unverified** — 1ページで十分な明細を取得できれば、最少で初回2件（本人とレポート）、未取得月1件、日・リポジトリのローカル選択0件です。任意の Summary 照合は1件追加です。ホスト・アカウント・期間ごとのメモリキャッシュを当月15分、過去月24時間とし、手動更新と古い結果の明示を推奨します。ETag 対応と実際のページ分割は未確認です。
+
+## 既知の制約
+
+**Unverified** — 無料枠やクレジットの表示前に、製品、タイムゾーン、単位をそろえて終了月と完了日を Billing と独立に照合します。公開例は架空のものだけにします。
+
+## 参考資料
+
+確認日 2026-12-20。
+
+- [Billing](https://docs.github.com/en/billing) · [Actions](https://docs.github.com/en/actions) · [Usage REST](https://docs.github.com/en/rest/billing/usage) · [Budgets REST](https://docs.github.com/en/rest/billing/budgets)
+- [Authenticated user](https://docs.github.com/en/rest/users/users#get-the-authenticated-user) · [OAuth scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)
+- [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) · [Job time](https://docs.github.com/en/actions/how-tos/monitor-workflows/view-job-execution-time) · [Billing cycles](https://docs.github.com/en/billing/concepts/billing-cycles)
+- [Reports](https://docs.github.com/en/billing/reference/billing-reports) · [Budget behavior](https://docs.github.com/en/billing/concepts/budgets-and-alerts) · [Spending](https://docs.github.com/en/billing/how-tos/products/estimate-spending) · [Payment history](https://docs.github.com/en/billing/how-tos/set-up-payment/manage-payment-info)
+- [Rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) · [Conditional requests](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)
