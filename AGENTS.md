@@ -4,7 +4,7 @@ Guidance for AI coding agents working in this repository. For humans, see [CONTR
 
 ## Project
 
-`gh-actions-cost`: a Go GitHub CLI extension that measures GitHub Actions usage (minutes and cost) for a personal account. The CLI flags, local settings, the GitHub API client and JSON/CSV exports exist. The terminal UI and web dashboard do not yet. Treat features in the README as **Planned** unless the code exists.
+`gh-actions-cost`: a Go GitHub CLI extension that measures GitHub Actions usage (minutes and cost) for a personal account. The CLI flags, local settings, the GitHub API client, JSON/CSV exports and the terminal UI exist. The web dashboard does not yet. Treat features in the README as **Planned** unless the code exists.
 
 ## Layout
 
@@ -15,7 +15,7 @@ See [docs/en/architecture.md](docs/en/architecture.md). In short:
 - `internal/config`: optional local JSON settings using the standard library. Only explicit configuration commands write settings.
 - Target three direct dependencies (go-gh, Cobra, Bubble Tea). See [decisions](docs/en/decisions.md).
 - `internal/github` (API via go-gh), `internal/usage` (pure aggregation), `internal/output` (json/csv).
-- `internal/tui`, `internal/web` and `internal/i18n` share the same report and translations.
+- `internal/tui` and the planned `internal/web` share the same report and the `internal/i18n` translations.
 - `testdata/`: sample API responses. No `pkg/`.
 
 ## Billing verification

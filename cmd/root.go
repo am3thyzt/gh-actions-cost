@@ -18,11 +18,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cli/go-gh/v2/pkg/browser"
+	"github.com/cli/go-gh/v2/pkg/term"
 	"github.com/spf13/cobra"
 
 	"github.com/am3thyzt/gh-actions-cost/internal/config"
 	"github.com/am3thyzt/gh-actions-cost/internal/github"
 	"github.com/am3thyzt/gh-actions-cost/internal/output"
+	"github.com/am3thyzt/gh-actions-cost/internal/tui"
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 )
 
@@ -58,6 +61,12 @@ type env struct {
 	now        func() time.Time
 	configPath func() (string, error)
 	newClient  func() (usageClient, error)
+	// terminal reports whether stdin and stdout are an interactive terminal.
+	terminal func() bool
+	// runTUI shows the terminal UI until the user quits.
+	runTUI func(ctx context.Context, cfg tui.Config) error
+	// openURL opens a URL in the user's browser.
+	openURL func(url string) error
 }
 
 // Execute runs the command with the process arguments and exits.
@@ -70,6 +79,15 @@ func Execute() {
 		configPath: config.DefaultPath,
 		newClient: func() (usageClient, error) {
 			return github.New(github.Options{})
+		},
+		terminal: func() bool {
+			t := term.FromEnv()
+			return t.IsTerminalOutput() && term.IsTerminal(os.Stdin)
+		},
+		runTUI: tui.Run,
+		openURL: func(url string) error {
+			// Browser output would draw over the terminal UI.
+			return browser.New("", io.Discard, io.Discard).Browse(url)
 		},
 	})
 	stop()
@@ -138,13 +156,16 @@ func newRootCmd(e env) *cobra.Command {
 		Long: `Show GitHub Actions runner minutes and additional cost for your personal
 account for one UTC calendar month, using your GitHub CLI login.
 
-The terminal UI and the web dashboard are planned and not available yet.
-Use --format json or --format csv for machine-readable reports.
+Without flags it starts the terminal UI. The web dashboard is planned and
+not available yet. Use --format json or --format csv for machine-readable
+reports.
 
 Net cost is metered Actions usage after discounts. It is not a final charge
 and does not show credits or the remaining included allowance. --budget is a
 local comparison target, independent of GitHub budgets.`,
-		Example: `  gh actions-cost --format json
+		Example: `  gh actions-cost
+  gh actions-cost --month 2026-06 --lang ja
+  gh actions-cost --format json
   gh actions-cost --month 2026-06 --format csv > usage.csv
   gh actions-cost config set budget 25`,
 		Args:          noArgs,
@@ -160,7 +181,7 @@ local comparison target, independent of GitHub budgets.`,
 			if opts.Format != "" {
 				return runExport(c.Context(), e, opts)
 			}
-			return runInteractive(e, opts)
+			return runInteractive(c.Context(), e, opts)
 		},
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
@@ -278,22 +299,79 @@ func parseOptions(c *cobra.Command, f rootFlags, now time.Time) (Options, error)
 	return opts, nil
 }
 
-// runInteractive starts the requested views. The terminal UI (#11) and the
-// web dashboard (#12, #13) are not implemented yet, so after checking that
-// saved settings are readable it reports that, without any API access.
-func runInteractive(e env, _ Options) error {
+// runInteractive starts the terminal UI. The web dashboard (#12, #13) is not
+// implemented yet, so --web reports that without any API access. Saved
+// settings are read first, so an invalid file is reported before the UI
+// starts.
+func runInteractive(ctx context.Context, e env, opts Options) error {
 	path, err := e.configPath()
 	if err != nil {
 		return err
 	}
-	if _, err := (config.Store{Path: path}).Load(); err != nil {
+	settings, err := (config.Store{Path: path}).Load()
+	if err != nil {
 		return err
 	}
-	return errors.New("the terminal UI and web dashboard are not available yet; use --format json or --format csv")
+	if opts.Web {
+		return errors.New("the web dashboard is not available yet; run without --web for the terminal UI, or use --format json or --format csv")
+	}
+	if !e.terminal() {
+		return errors.New("the terminal UI needs an interactive terminal; use --format json or --format csv to write a report")
+	}
+	client, err := e.newClient()
+	if err != nil {
+		return err
+	}
+	return e.runTUI(ctx, tui.Config{
+		Lang:   resolveLang(opts.Lang, settings),
+		Period: opts.Period,
+		Now:    e.now,
+		Load:   reportLoader(e, opts, settings, client),
+		OpenBilling: func() error {
+			return e.openURL(billingURL(client.Host()))
+		},
+	})
+}
+
+// reportLoader returns the TUI's report reader. Each month is read through
+// the client's in-memory cache, so the views share one snapshot per month.
+// The local budget target is resolved once per read for the active account
+// and is never part of the request or the cache.
+func reportLoader(e env, opts Options, settings *config.Settings, client usageClient) func(context.Context, usage.Period, bool) (tui.Data, error) {
+	return func(ctx context.Context, p usage.Period, refresh bool) (tui.Data, error) {
+		snap, err := client.Usage(ctx, p, refresh)
+		if err != nil {
+			return tui.Data{}, err
+		}
+		report, err := usage.Build(p, e.now(), snap.Source)
+		if err != nil {
+			return tui.Data{}, err
+		}
+		target := opts.Budget
+		if target == nil && settings.HasBudgets() {
+			acct, err := client.Account(ctx)
+			if err != nil {
+				return tui.Data{}, err
+			}
+			target = resolveBudget(nil, settings, config.Account{Host: acct.Host, UserID: acct.ID})
+		}
+		return tui.Data{
+			Report:    report,
+			Target:    target,
+			FetchedAt: snap.FetchedAt,
+			Stale:     snap.Stale,
+			StaleErr:  snap.Err,
+		}, nil
+	}
+}
+
+// billingURL is the personal billing usage page on host.
+func billingURL(host string) string {
+	return "https://" + host + "/settings/billing/usage"
 }
 
 // resolveLang and resolveBudget give explicit flags precedence over saved
-// settings for one invocation. The interactive views (#11, #12) use them.
+// settings for one invocation. The interactive views use them.
 
 // resolveLang returns the explicit language, else the saved one, else the
 // default.

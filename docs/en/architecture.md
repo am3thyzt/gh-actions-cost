@@ -2,7 +2,7 @@
 
 [日本語](../ja/architecture.md)
 
-Where things live. `cmd/`, `internal/config`, `internal/github`, `internal/usage` and `internal/output` exist. `internal/tui`, `internal/web` and `internal/i18n` are **Planned**.
+Where things live. `cmd/`, `internal/config`, `internal/github`, `internal/usage`, `internal/output`, `internal/i18n` and `internal/tui` exist. `internal/web` is **Planned**.
 
 ## Bird's eye view
 
@@ -28,7 +28,8 @@ Keep snapshots in memory by host, account and UTC month. Revalidate with the sto
 - `main.go`: calls `cmd.Execute()` and nothing else. It stays at the module root because gh-extension-precompile builds the root.
 - `cmd/`: build the Cobra command tree. Validate explicit inputs before network access and pass resolved `Options` to `run`. Only account-specific settings need an identity lookup.
 - `internal/config`: use `encoding/json` and `os.UserConfigDir()`. Key budgets by host and numeric user ID. Preserve other accounts on update. Treat an absent file as defaults and report invalid files without overwriting them.
-- `internal/tui`: handle keyboard and resize events with Bubble Tea. Keep report calculations in `internal/usage`.
+- `internal/tui`: the Bubble Tea model. It reads a month only through the loader that `cmd` passes in: at start, on a month change and on `r`. Tabs, metrics, sorting and drill-downs reuse the report in memory. It keeps report calculations in `internal/usage`, escapes control characters in API text and measures East Asian wide characters with its own table (ambiguous-width characters count as one column). Tests drive the model with synthetic reports and check every screen at 120×36, 80×24 and the 60×16 minimum.
+- `internal/i18n`: English and Japanese catalogs as embedded JSON with named placeholders, shared with the planned web dashboard, plus display formatting (USD to two decimals, half up).
 - `internal/github`: GitHub API calls through go-gh. `Client.Account` resolves the login once. `Client.Usage` caches snapshots in memory (15 minutes when the month was current at fetch time, 24 hours when it had closed, one minute for a partial snapshot), follows same-origin next-page links and revalidates with ETags. A later page failure, an undecodable row or a foreign next link makes the report partial with a gap code. A canceled read returns the context error and caches nothing. A numeric field that is not a JSON number is kept as an unknown value. go-gh debug logging and its disk cache stay off, so response bodies never reach logs or disk. Tests replace `api.ClientOptions.Transport` and serve files from `internal/github/testdata/`.
 - `internal/usage`: aggregation. Pure functions with no API or I/O dependency; table-driven tests. `Build` turns report rows into a monthly `Report` using exact decimals. `Report.Forecast` and `Report.Budget` derive the forecast and the local budget comparison without storing them in the report.
 - `internal/output`: builds one export `Document` from a report and writes it as JSON or CSV, so both formats agree.
@@ -42,6 +43,6 @@ There is no `pkg/`: nothing here is meant to be imported by other modules.
 
 ## Interactive views
 
-The command owns the report and server lifecycle. Both `internal/tui` and `internal/web` read the same snapshot. Publish a new snapshot after a successful refresh. Mark retained data stale on failure. Embed web assets and the shared `internal/i18n` JSON catalogs with `go:embed`. Keep credentials in Go. Use synthetic test fixtures only.
+The command owns the report and server lifecycle. `internal/tui`, and later `internal/web`, read the same snapshot through the client cache. Publish a new snapshot after a successful refresh. Mark retained data stale on failure. Embed web assets and the shared `internal/i18n` JSON catalogs with `go:embed`. Keep credentials in Go. Use synthetic test fixtures only.
 
 See the [specification](specification.md) and [decisions](decisions.md).

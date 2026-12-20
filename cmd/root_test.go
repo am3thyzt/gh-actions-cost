@@ -17,6 +17,7 @@ import (
 
 	"github.com/am3thyzt/gh-actions-cost/internal/config"
 	"github.com/am3thyzt/gh-actions-cost/internal/github"
+	"github.com/am3thyzt/gh-actions-cost/internal/tui"
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 )
 
@@ -84,6 +85,9 @@ type harness struct {
 	configPath string
 	stdout     bytes.Buffer
 	stderr     bytes.Buffer
+	notTTY     bool
+	tui        *tui.Config // the configuration the TUI started with
+	opened     []string
 }
 
 func newHarness(t *testing.T) *harness {
@@ -105,6 +109,15 @@ func (h *harness) run(args ...string) int {
 		newClient: func() (usageClient, error) {
 			h.clients++
 			return h.client, nil
+		},
+		terminal: func() bool { return !h.notTTY },
+		runTUI: func(_ context.Context, cfg tui.Config) error {
+			h.tui = &cfg
+			return nil
+		},
+		openURL: func(url string) error {
+			h.opened = append(h.opened, url)
+			return nil
 		},
 	})
 }
@@ -273,21 +286,127 @@ func TestExportIgnoresInvalidSettingsFile(t *testing.T) {
 	}
 }
 
-func TestInteractiveNotAvailableYet(t *testing.T) {
+func TestWebNotAvailableYet(t *testing.T) {
 	for _, args := range [][]string{
-		{}, {"--tui"}, {"--web"}, {"-w", "--tui", "-p", "9876", "--no-open"}, {"--budget", "0", "--lang", "ja"},
-		// The TUI can start the dashboard later with o, so these apply too.
-		{"--port", "9876"}, {"-p", "0"}, {"--tui", "--port", "9876"}, {"--no-open"}, {"--tui", "--no-open"},
+		{"--web"}, {"-w", "--tui", "-p", "9876", "--no-open"}, {"--web", "--budget", "0", "--lang", "ja"},
 	} {
 		h := newHarness(t)
 		if code := h.run(args...); code != exitError {
 			t.Errorf("%v exit = %d", args, code)
 		}
-		if !strings.Contains(h.stderr.String(), "not available yet") || h.clients != 0 {
+		if !strings.Contains(h.stderr.String(), "web dashboard is not available yet") || h.clients != 0 || h.tui != nil {
 			t.Errorf("%v stderr = %q, clients = %d", args, h.stderr.String(), h.clients)
 		}
 		h.noFile()
 	}
+}
+
+func TestTUIStarts(t *testing.T) {
+	for _, args := range [][]string{
+		{}, {"--tui"}, {"--budget", "0", "--lang", "ja"}, {"-m", "2026-05"},
+		// The TUI can start the dashboard later with o, so these apply too.
+		{"--port", "9876"}, {"-p", "0"}, {"--tui", "--port", "9876"}, {"--no-open"}, {"--tui", "--no-open"},
+	} {
+		h := newHarness(t)
+		if code := h.run(args...); code != exitOK {
+			t.Errorf("%v exit = %d: %s", args, code, h.stderr.String())
+		}
+		if h.tui == nil {
+			t.Fatalf("%v did not start the TUI", args)
+		}
+		// Starting the UI makes no request; the UI reads the month itself.
+		if len(h.client.periods) != 0 || h.client.accounts != 0 {
+			t.Errorf("%v: requests before the UI started", args)
+		}
+		h.noFile()
+	}
+}
+
+func TestTUINeedsATerminal(t *testing.T) {
+	h := newHarness(t)
+	h.notTTY = true
+	if code := h.run(); code != exitError || !strings.Contains(h.stderr.String(), "interactive terminal") || h.tui != nil || h.clients != 0 {
+		t.Errorf("exit = %d, stderr = %q", code, h.stderr.String())
+	}
+}
+
+func TestTUIInvalidSettingsFile(t *testing.T) {
+	h := newHarness(t)
+	must(t, os.MkdirAll(filepath.Dir(h.configPath), 0o700))
+	must(t, os.WriteFile(h.configPath, []byte("{"), 0o600))
+	if code := h.run(); code != exitError || h.tui != nil {
+		t.Errorf("exit = %d, started = %v", code, h.tui != nil)
+	}
+}
+
+func TestTUIConfig(t *testing.T) {
+	h := newHarness(t)
+	must(t, (config.Store{Path: h.configPath}).Update(func(s *config.Settings) error {
+		must(t, s.SetLang("ja"))
+		return s.SetBudget(config.Account{Host: "github.com", UserID: 4242}, usage.NewDecimal(25))
+	}))
+
+	// Saved settings apply.
+	must(t, errorIf(h.run("-m", "2026-05") != exitOK, h.stderr.String()))
+	cfg := h.tui
+	if cfg.Lang != "ja" || cfg.Period.String() != "2026-05" || cfg.Now().IsZero() {
+		t.Errorf("cfg = %+v", cfg)
+	}
+	d, err := cfg.Load(context.Background(), cfg.Period, true)
+	must(t, err)
+	if d.Report == nil || d.Report.Period != cfg.Period || d.Target == nil || d.Target.String() != "25" || d.Stale {
+		t.Errorf("data = %+v", d)
+	}
+	if got := h.client.periods; len(got) != 1 || got[0] != cfg.Period {
+		t.Errorf("reads = %v", got)
+	}
+
+	// Explicit flags override them, including a zero budget.
+	must(t, errorIf(h.run("--lang", "en", "--budget", "0") != exitOK, h.stderr.String()))
+	d, err = h.tui.Load(context.Background(), h.tui.Period, false)
+	must(t, err)
+	if h.tui.Lang != "en" || d.Target == nil || !d.Target.IsZero() {
+		t.Errorf("lang = %s, target = %v", h.tui.Lang, d.Target)
+	}
+
+	// The billing key opens the account's host.
+	must(t, h.tui.OpenBilling())
+	if len(h.opened) != 1 || h.opened[0] != "https://github.com/settings/billing/usage" {
+		t.Errorf("opened %v", h.opened)
+	}
+	if h.tui.OpenDashboard != nil {
+		t.Error("dashboard offered before #12")
+	}
+}
+
+func TestTUILoaderErrorsAndStale(t *testing.T) {
+	h := newHarness(t)
+	must(t, errorIf(h.run() != exitOK, h.stderr.String()))
+	// Without saved budgets no identity lookup is needed for a target.
+	d, err := h.tui.Load(context.Background(), h.tui.Period, false)
+	must(t, err)
+	if d.Target != nil || h.client.accounts != 0 {
+		t.Errorf("target = %v, account lookups = %d", d.Target, h.client.accounts)
+	}
+
+	h.client.stale = true
+	d, err = h.tui.Load(context.Background(), h.tui.Period, true)
+	must(t, err)
+	if !d.Stale || d.StaleErr == nil || d.Report == nil {
+		t.Errorf("stale data = %+v", d)
+	}
+
+	h.client.err = errors.New("boom")
+	if _, err := h.tui.Load(context.Background(), h.tui.Period, true); err == nil {
+		t.Error("failed read returned no error")
+	}
+}
+
+func errorIf(cond bool, msg string) error {
+	if cond {
+		return errors.New(msg)
+	}
+	return nil
 }
 
 func parse(t *testing.T, args ...string) (Options, error) {

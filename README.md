@@ -4,29 +4,29 @@
 
 See how many runner minutes your personal GitHub account used, which repositories drove a spike and how much Actions cost after discounts.
 
-**Status — early development, not released yet.** JSON and CSV exports and the `config` commands work. The terminal UI and the web dashboard are planned.
+**Status — early development, not released yet.** The terminal UI, JSON and CSV exports and the `config` commands work. The web dashboard is planned.
 
 ## Usage
 
 ```sh
+gh actions-cost
+gh actions-cost --lang ja --month 2026-06
 gh actions-cost --format json
 gh actions-cost --month 2026-06 --format csv > usage.csv
 gh actions-cost config set lang ja
 gh actions-cost config set budget 25
 ```
 
-Exports go to stdout and warnings to stderr. Invalid flags exit with status 2 and other errors with status 1. See the [export contract](docs/en/specification.md#export-contract).
+Without `--format`, the terminal UI starts. Use ←/→ to switch tabs, ↑/↓ to select, Enter for details, `[` and `]` for months and `?` for every key. Exports go to stdout and warnings to stderr. Invalid flags exit with status 2 and other errors with status 1. See the [export contract](docs/en/specification.md#export-contract).
 
-Planned after the terminal UI and dashboard land:
+Planned after the dashboard lands:
 
 ```sh
 gh extension install am3thyzt/gh-actions-cost
-gh actions-cost
-gh actions-cost --lang ja
 gh actions-cost --web --port 9876 --no-open
 ```
 
-Use the arrow keys to navigate and Enter for details. Press `o` to start the local dashboard on an available port, then `q` to quit both views. The dashboard runs on `127.0.0.1`. Web assets ship in the binary.
+Press `o` in the terminal UI to start the local dashboard on an available port, then `q` to quit both views. The dashboard runs on `127.0.0.1`. Web assets ship in the binary.
 
 ## Reading the report
 
