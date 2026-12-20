@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"io"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -36,8 +37,10 @@ type Config struct {
 	// if a recent one is cached. Load must return an error rather than an
 	// empty report when the month could not be read.
 	Load func(ctx context.Context, p usage.Period, refresh bool) (Data, error)
-	// OpenBilling opens GitHub Billing in a browser. Nil hides the key.
-	OpenBilling func() error
+	// OpenBilling opens GitHub Billing in a browser. The UI releases the
+	// terminal first, so a launcher's output or a terminal browser cannot
+	// draw over it; stdout and stderr are the terminal's. Nil hides the key.
+	OpenBilling func(stdout, stderr io.Writer) error
 	// OpenDashboard starts the local web dashboard if needed, opens it and
 	// returns its URL. Nil means the dashboard is not available.
 	OpenDashboard func() (string, error)
@@ -360,8 +363,10 @@ func (m *Model) key(k string) tea.Cmd {
 		if m.cfg.OpenBilling == nil {
 			return nil
 		}
-		open, notice := m.cfg.OpenBilling, m.cat.T("notice.billing")
-		return func() tea.Msg { return actionMsg{notice: notice, err: open()} }
+		notice := m.cat.T("notice.billing")
+		return tea.Exec(&released{run: m.cfg.OpenBilling}, func(err error) tea.Msg {
+			return actionMsg{notice: notice, err: err}
+		})
 	case "o":
 		if m.cfg.OpenDashboard == nil {
 			m.notice = m.cat.T("notice.web_unavailable")
@@ -477,3 +482,15 @@ func firstLine(err error) string {
 	}
 	return lines[0]
 }
+
+// released runs a function while Bubble Tea has released the terminal. It
+// implements tea.ExecCommand.
+type released struct {
+	run            func(stdout, stderr io.Writer) error
+	stdout, stderr io.Writer
+}
+
+func (c *released) Run() error            { return c.run(c.stdout, c.stderr) }
+func (c *released) SetStdin(io.Reader)    {}
+func (c *released) SetStdout(w io.Writer) { c.stdout = w }
+func (c *released) SetStderr(w io.Writer) { c.stderr = w }

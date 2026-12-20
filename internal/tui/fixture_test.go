@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"testing"
 	"time"
 
@@ -100,7 +101,7 @@ func newTestModel(t *testing.T, lang string, w, h int) (*Model, *fakeLoader) {
 	}}
 	m, err := New(context.Background(), Config{
 		Lang: lang, Period: june, Now: func() time.Time { return juneNow }, Load: f.load,
-		OpenBilling: func() error { return nil },
+		OpenBilling: func(io.Writer, io.Writer) error { return nil },
 	})
 	if err != nil {
 		t.Fatal(err)

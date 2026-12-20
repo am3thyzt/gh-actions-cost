@@ -3,8 +3,11 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -229,15 +232,23 @@ func TestQuit(t *testing.T) {
 
 func TestBillingAndDashboardKeys(t *testing.T) {
 	m, _ := newTestModel(t, "en", 80, 24)
+	// b runs through Bubble Tea's exec path, which releases the terminal
+	// before the browser starts. The model itself never opens it.
 	opened := 0
-	m.cfg.OpenBilling = func() error { opened++; return nil }
-	press(m, "4", "b")
-	if opened != 1 || m.notice != "Opened GitHub Billing" {
-		t.Errorf("b: opened = %d, notice = %q", opened, m.notice)
+	m.cfg.OpenBilling = func(io.Writer, io.Writer) error { opened++; return nil }
+	_, cmd := m.Update(keyMsg("b"))
+	if cmd == nil || opened != 0 {
+		t.Fatalf("b: cmd = %v, opened before release = %d", cmd != nil, opened)
 	}
-	m.cfg.OpenBilling = func() error { return errors.New("no browser\x1b[2J") }
-	press(m, "b")
-	if !m.noticeErr || strings.Contains(m.notice, "\x1b") {
+	if got := fmt.Sprintf("%T", cmd()); got != "tea.execMsg" {
+		t.Fatalf("b produced %s, want an exec command", got)
+	}
+	m.Update(actionMsg{notice: m.cat.T("notice.billing")})
+	if m.notice != "Opened GitHub Billing" {
+		t.Errorf("b: notice = %q", m.notice)
+	}
+	m.Update(actionMsg{notice: m.cat.T("notice.billing"), err: errors.New("no browser\x1b[2J")})
+	if !m.noticeErr || strings.Contains(m.notice, "\x1b[2J") {
 		t.Errorf("failed b: notice = %q", m.notice)
 	}
 
@@ -329,4 +340,49 @@ func TestResizeKeepsSelectionVisible(t *testing.T) {
 	if !strings.Contains(screen(m), "›Jun 1") {
 		t.Errorf("selected row not drawn:\n%s", screen(m))
 	}
+}
+
+// In a running program, b releases the terminal and hands the opener the
+// program's output, so nothing is written over the UI.
+func TestBillingRunsWithTheTerminalReleased(t *testing.T) {
+	m, _ := newTestModel(t, "en", 80, 24)
+	var out syncBuffer
+	got := make(chan io.Writer, 1)
+	m.cfg.OpenBilling = func(stdout, stderr io.Writer) error {
+		got <- stdout
+		return nil
+	}
+	in, inW := io.Pipe()
+	defer inW.Close()
+	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(&out), tea.WithoutSignals(),
+		tea.WithWindowSize(80, 24), tea.WithEnvironment([]string{"TERM=dumb"}))
+	done := make(chan error, 1)
+	go func() { _, err := p.Run(); done <- err }()
+	p.Send(keyMsg("b"))
+	select {
+	case w := <-got:
+		if w != &out {
+			t.Errorf("opener got stdout %T, want the program's output", w)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the opener did not run")
+	}
+	p.Quit()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the program did not quit")
+	}
+}
+
+// syncBuffer is a bytes.Buffer safe for the renderer and the test.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
 }
