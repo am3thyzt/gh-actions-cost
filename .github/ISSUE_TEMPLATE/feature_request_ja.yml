@@ -14,7 +14,7 @@ body:
     id: solution
     attributes:
       label: 提案する解決策
-      description: どう動いてほしいですか？コマンドや出力の例があると助かります。
+      description: どう動いてほしいですか？例には架空の名前、使用量、金額を使い、認証情報や課金画面の画像は含めないでください。
     validations:
       required: true
   - type: textarea

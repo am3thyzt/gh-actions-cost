@@ -33,7 +33,7 @@ body:
     id: version
     attributes:
       label: 拡張のバージョン
-      description: "`gh extension list` の出力"
+      description: "`gh extension list` のうち gh-actions-cost のバージョンのみ"
     validations:
       required: true
   - type: input
@@ -45,5 +45,5 @@ body:
     id: logs
     attributes:
       label: ログ
-      description: 関係する出力。トークンなどの秘密情報は消してください。
+      description: 出力例は架空のものだけを使い、認証情報、アカウント情報、非公開の名前、実際の使用量・予算額、課金画面の画像は含めないでください。
       render: shell

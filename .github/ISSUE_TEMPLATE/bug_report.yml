@@ -33,7 +33,7 @@ body:
     id: version
     attributes:
       label: Extension version
-      description: Output of `gh extension list`.
+      description: Only the gh-actions-cost version from `gh extension list`.
     validations:
       required: true
   - type: input
@@ -45,5 +45,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Relevant output. Remove any tokens or other secrets.
+      description: Use synthetic output only. Omit credentials, account details, private names, real usage, budget amounts and billing screenshots.
       render: shell
