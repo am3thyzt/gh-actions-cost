@@ -4,7 +4,7 @@
 
 ## Overview
 
-Personal accounts, checked 2026-12-20. The planned views should share a monthly snapshot. A failed read is never zero usage.
+Personal accounts, checked 2026-12-20. The planned views should share a monthly snapshot. Failure to retrieve the entire month is never zero usage.
 
 | Status | Evidence |
 | --- | --- |
@@ -76,7 +76,7 @@ The examples use different SKU formats (`Actions Linux` and `actions_linux`). Pr
 
 **Verified** — A missing Actions day in a historical monthly report also returned no Actions rows in both day queries. That is an empty result, not an explicit zero. Summary accepted a month 23 months before the current month and rejected offsets 24 and 25 with HTTP 400. Report accepted all three requests, but empty Actions results do not prove retention.
 
-**Unverified** — General gap semantics, exact cutoff and reporting lag. Preserve gaps until zero usage is confirmed.
+**Unverified** — General gap semantics, exact cutoff and reporting lag. Preserve missingness in source data even when aggregating with a zero fallback.
 
 ## Repository Breakdown
 
@@ -116,7 +116,7 @@ The examples use different SKU formats (`Actions Linux` and `actions_linux`). Pr
 
 1. Filter Actions locally. Sum minute rows only for minutes. Preserve SKU and unit. Sum each USD column independently across applicable rows, including non-minute usage for total Actions cost. Round only for display.
 2. Compare Summary by matching scope, unit and SKU. Never add the two sources. Check the amount identity before rounding.
-3. Estimate month-end minutes as complete-day minutes divided by complete days times calendar days in the month. Include confirmed zeros. Hide estimates with gaps or no complete day.
+3. Apply the [forecast and fallback rules](specification.md#provisional-and-incomplete-data). Zero substitution is a calculation policy, separate from the verified observations above.
 
 ## Rate Limits and Caching
 

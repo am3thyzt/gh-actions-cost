@@ -12,6 +12,8 @@ See how many runner minutes your personal GitHub account used, which repositorie
 gh extension install am3thyzt/gh-actions-cost
 gh actions-cost
 gh actions-cost --lang ja
+gh actions-cost config set lang ja
+gh actions-cost --month 2026-06 --format json
 gh actions-cost --web --port 9876 --no-open
 gh actions-cost --format json
 gh actions-cost --format csv > usage.csv
@@ -24,6 +26,8 @@ Use the arrow keys to navigate and Enter for details. Press `o` to start the loc
 **Overview** shows metered runner minutes and net Actions cost for the UTC month. Explore a date in **Daily** or a project in **Repositories**. **Costs** breaks down gross cost, discounts and net cost by billing category, including storage. Free public runs can add minutes without adding to your bill.
 
 Optionally run `gh actions-cost --budget 25` to compare monthly net Actions cost with a local USD target. This example uses a fictional amount. The tool works without a target and never changes GitHub budgets or stops workflows.
+
+Use `config set lang ja` to remember Japanese or `config set budget 25` to save a local target for the active account. Flags override saved values for one run. See [local settings](docs/en/specification.md#local-settings) for storage and cleanup.
 
 ## Billing access
 

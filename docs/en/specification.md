@@ -8,10 +8,18 @@ All behaviors below are planned. The current build is a scaffold.
 
 All views use the same personal Actions report for the selected UTC calendar month. Runner minutes measure metered usage across jobs, so parallel jobs can contribute more minutes than elapsed workflow time. Additional cost means net Actions usage in USD after discounts. It is provisional for the current month.
 
-- **Overview** shows monthly runner minutes, additional cost and a month-end minutes forecast. Multiply the average across complete UTC days by the days in the month. Include confirmed zero days. Hide the forecast for closed months, gaps or no complete day.
-- **Daily** switches between minutes and additional cost, daily or cumulative. Select a point or row for repository totals and shares. Leave future and missing days blank. Hide shares when the total is zero.
+- **Overview** shows monthly runner minutes, net cost, the month-end minutes forecast and, when configured, local budget progress.
+- **Daily** switches between minutes and additional cost, daily or cumulative. Select a point or row for repository totals and shares. Leave future days blank. Hide shares when the total is zero.
 - **Repositories** ranks projects by the selected metric. Select a repository for its daily trend. Keep unattributed rows in totals and display them separately.
 - **Costs** shows gross cost, discounts and net cost, with a breakdown by billing category (SKU). Separate runner and storage charges. Always show the costs, even without a budget.
+
+Display USD to two decimal places in both languages. Round half up only for display. Use the original precision for comparisons and exports. In Costs, press `b` or follow the web link to GitHub Billing to check the shared allowance. The net cost measures additional Actions usage. It cannot identify credits consumed.
+
+## Provisional and incomplete data
+
+- Include today's provisional UTC usage in totals and charts. For the current month, add the average minutes per completed UTC day times the days strictly after today to the total so far. Hide the forecast until one day has ended and for closed months.
+- Count days without rows in a successful report as zero for calculations. Preserve the distinction from measured zeros. For a known partial failure, count missing contributions as zero, flag affected totals and warn that usage and budget consumption may be understated.
+- On a failed monthly read, show a stale snapshot for the same host, account and month if available. Otherwise show an error. Never substitute an empty month.
 
 ## Optional local budget
 
@@ -19,7 +27,7 @@ All views use the same personal Actions report for the selected UTC calendar mon
 
 | Target | Costs view |
 | --- | --- |
-| Omitted | Show “No local budget” and omit budget calculations. |
+| No saved or explicit target | Show “No local budget” and omit budget calculations. |
 | Positive | Show net cost against target, percent used and remaining USD. Above target, show the excess and allow percentages above 100%. |
 | Zero | Show a zero spending target and any excess. Omit the percentage. |
 
@@ -36,11 +44,32 @@ Budget comparisons are display-only. Reject `--budget` with `--format` to avoid 
 | `-p`, `--port` | 0 (default) lets the OS choose. Reserve 1–65535 only at server start. Report conflicts without switching ports. |
 | `--no-open` | Suppress automatic browser launch. Print the URL. |
 | `-l`, `--lang` | Default `en` or `ja`. Web inherits the language and offers a switch. |
+| `-m`, `--month YYYY-MM` | Default to the current UTC month. Reject invalid or future months. Applies to views and exports. |
 | `--budget USD` | Optional nonnegative USD amount with up to two decimal places, e.g. `25.50`. Reject signs, currency symbols, exponents and grouping separators. |
 | `-f`, `--format` | `json` or `csv` to stdout without UI. Reject explicit UI and server flags. |
 | `-h`, `--help`, `-v`, `--version` | Print help or version without authentication. |
 
 Reject invalid values before API access. Send errors to stderr and exit nonzero.
+
+## Local settings
+
+Run `gh actions-cost config` with one of the following commands. KEY is `lang` or `budget`. Language is global. A budget belongs to the active host and numeric GitHub user ID.
+
+| Command | Effect |
+| --- | --- |
+| `set lang ja`, `set budget 25` | Save one value using the corresponding flag's validation rules. |
+| `get KEY`, `list` | Inspect one setting or the global language and current account's budget. |
+| `unset KEY` | Remove the saved language or the active account's budget. |
+| `path` | Print the configuration path. |
+| `reset` | Clear all saved settings, including other accounts' targets. |
+
+Explicit flags override saved settings for one invocation, including `--budget 0`. Defaults are English and no target. Exports ignore saved budgets. An explicit `--budget` still conflicts with `--format`.
+
+Only explicit configuration changes write to `gh-actions-cost/config.json` under the OS user configuration directory. Installation, normal use and web language changes create no file. Keep this versioned file separate from GitHub CLI settings. Never store credentials or usage reports. To remove settings before uninstalling, run `gh actions-cost config reset`.
+
+## Export contract
+
+JSON separates `meta` (schemaVersion, generatedAt, timezone, currency, period, status, warnings) from `result` (summary, daily, repositories, skus). Version the schema independently of the CLI. Keep keys language-independent. Use `partial` and a warning code for partial failures. Keep unknown source values null even when totals use a zero fallback. CSV and JSON preserve numeric precision without display symbols. Send diagnostics to stderr.
 
 ## Keys and server lifecycle
 

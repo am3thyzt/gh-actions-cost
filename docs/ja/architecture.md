@@ -26,7 +26,9 @@ internal/github → 月次明細 → internal/usage → Actions レポート
 ## コードの地図
 
 - `main.go`: `cmd.Execute()` を呼ぶだけ。gh-extension-precompile がルートを build するので、モジュールのルートに置く。
-- `cmd/`: Go 標準の `flag` で引数を解析・検証し、`Options` を `run` に渡す。
+- `cmd/`: Cobra でコマンドを構成し、通信前に明示指定を検証して、解決済みの `Options` を `run` に渡します。設定操作ではアカウント別の項目だけ本人確認が必要です。
+- `internal/config`: `encoding/json` と `os.UserConfigDir()` を使います。ホスト・数値ユーザー ID ごとに予算を管理し、更新時は他のアカウントの設定を保持します。ファイルがなければ既定値を使い、不正なファイルは上書きせずエラーを示します。
+- `internal/tui`: Bubble Tea でキー入力と画面サイズ変更を処理します。集計は `internal/usage` に集約します。
 - `internal/github`: go-gh で GitHub API を呼ぶ。テストでは `api.ClientOptions.Transport` を差し替え、`testdata/` のファイルを返す。
 - `internal/usage`: 集計。API や I/O に依存しない純粋な関数で、テーブル駆動テスト。
 - `internal/output`: JSON・CSV の出力。
