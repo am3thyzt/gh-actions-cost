@@ -2,50 +2,25 @@
 
 [日本語](README.ja.md)
 
-A [GitHub CLI](https://cli.github.com/) extension that measures GitHub Actions usage (minutes and cost) for a personal GitHub account.
+Track personal GitHub Actions usage from the terminal. Find a spike on a daily line chart and select the date to see which repositories contributed.
 
-> **Status:** Not implemented yet. Everything marked **Planned** below does not exist yet.
+**Status — scaffold only.** The current command prints a greeting and queries the signed-in user. All usage views and flags below are planned.
 
-## Features
-
-- **Planned:** Show Actions usage (minutes and cost) for your personal account, by repository, workflow and month.
-- **Planned:** Output as a table (default), JSON or CSV.
-- **Planned:** `serve` starts a dashboard on localhost. There is no public website or hosted service.
-- **Planned:** Runs as a `gh` extension and as a standalone CLI.
-
-## Installation
-
-Once the first release is published:
+## Planned usage after release
 
 ```sh
 gh extension install am3thyzt/gh-actions-cost
+gh actions-cost
+gh actions-cost --lang ja
+gh actions-cost --web --port 9876 --no-open
+gh actions-cost --format json
+gh actions-cost --format csv > usage.csv
 ```
 
-## Usage
+Use the arrow keys to navigate and Enter for details. Press `o` to start the local dashboard on an available port, then `q` to quit both views. The dashboard runs on `127.0.0.1`. Web assets ship in the binary.
 
-**Planned.** The commands and flags below may change.
+## Billing access
 
-```sh
-gh actions-cost usage                 # table
-gh actions-cost usage --format json
-gh actions-cost usage --format csv > usage.csv
-gh actions-cost serve                 # dashboard on localhost
-```
+Personal usage reports require Plan read permission on a supported user token. Access through an existing `gh` login needs verification. Allowance consumption, credit balances, budgets and final charges are under investigation. See [billing sources](docs/en/billing.md).
 
-### Authentication
-
-The tool reads these APIs:
-
-- `GET /users/{username}/settings/billing/usage`: billed minutes and cost.
-  - Needs a fine-grained personal access token with **Plan** read permission.
-  - Only available to accounts on the enhanced billing platform.
-  - Not verified yet: whether the `gh auth` token is enough.
-- Workflow runs and jobs (`/repos/{owner}/{repo}/actions/runs`, `.../runs/{run_id}/jobs`): which workflows used the minutes.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). For where the code lives, see [Architecture](docs/en/architecture.md).
-
-## Security
-
-See [SECURITY.md](SECURITY.md).
+[Specification](docs/en/specification.md) · [Architecture](docs/en/architecture.md) · [Decisions](docs/en/decisions.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
