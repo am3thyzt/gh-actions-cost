@@ -11,7 +11,9 @@ Guidance for AI coding agents working in this repository. For humans, see [CONTR
 See [docs/en/architecture.md](docs/en/architecture.md). In short:
 
 - `main.go` (root): only calls `cmd.Execute()`. Keep it at the root; gh-extension-precompile builds the root.
-- `cmd/`: standard Go `flag` parsing; flags → `Options` struct → `run` function.
+- `cmd/`: Cobra commands and explicit flag overrides → `Options` → `run`.
+- `internal/config`: optional local JSON settings using the standard library. Only explicit configuration commands write settings.
+- Target three direct dependencies (go-gh, Cobra, Bubble Tea). See [decisions](docs/en/decisions.md).
 - `internal/github` (API via go-gh), `internal/usage` (pure aggregation), `internal/output` (json/csv).
 - `internal/tui`, `internal/web` and `internal/i18n` share the same report and translations.
 - `testdata/`: sample API responses. No `pkg/`.

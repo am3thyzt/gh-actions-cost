@@ -26,7 +26,9 @@ Keep snapshots in memory by host, account and UTC month. Revalidate with the sto
 ## Code map
 
 - `main.go`: calls `cmd.Execute()` and nothing else. It stays at the module root because gh-extension-precompile builds the root.
-- `cmd/`: parse standard Go `flag` options, validate them and pass `Options` to `run`.
+- `cmd/`: build the Cobra command tree. Validate explicit inputs before network access and pass resolved `Options` to `run`. Only account-specific settings need an identity lookup.
+- `internal/config`: use `encoding/json` and `os.UserConfigDir()`. Key budgets by host and numeric user ID. Preserve other accounts on update. Treat an absent file as defaults and report invalid files without overwriting them.
+- `internal/tui`: handle keyboard and resize events with Bubble Tea. Keep report calculations in `internal/usage`.
 - `internal/github`: GitHub API calls through go-gh. Tests replace `api.ClientOptions.Transport` and serve files from `testdata/`.
 - `internal/usage`: aggregation. Pure functions with no API or I/O dependency; table-driven tests.
 - `internal/output`: JSON / CSV writers.

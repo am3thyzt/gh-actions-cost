@@ -12,6 +12,8 @@
 gh extension install am3thyzt/gh-actions-cost
 gh actions-cost
 gh actions-cost --lang ja
+gh actions-cost config set lang ja
+gh actions-cost --month 2026-06 --format json
 gh actions-cost --web --port 9876 --no-open
 gh actions-cost --format json
 gh actions-cost --format csv > usage.csv
@@ -24,6 +26,8 @@ gh actions-cost --format csv > usage.csv
 **概要**では UTC の暦月ごとにランナーの計測分数と Actions の割引後利用額を表示します。**日別**で日付を、**リポジトリ**でプロジェクトを選ぶと内訳を確認できます。**コスト**ではストレージも含めて課金区分ごとに割引前金額、割引額、割引後利用額を表示します。公開リポジトリの無料実行も分数に含まれることがあります。
 
 任意で `gh actions-cost --budget 25` のように月間予算を米ドルで指定すると、Actions の割引後利用額と比較できます。金額は架空の例です。予算を指定しなくても利用でき、GitHub の予算設定やワークフローの実行には影響しません。
+
+`config set lang ja` で日本語を、`config set budget 25` で現在のアカウントのローカル予算を保存します。フラグによる上書きは今回限りです。保存先と削除方法は[ローカル設定](docs/ja/specification.md#ローカル設定)を参照してください。
 
 ## 課金情報へのアクセス
 
