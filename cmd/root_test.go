@@ -1,0 +1,366 @@
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/am3thyzt/gh-actions-cost/internal/config"
+	"github.com/am3thyzt/gh-actions-cost/internal/github"
+	"github.com/am3thyzt/gh-actions-cost/internal/usage"
+)
+
+// All accounts, repositories and amounts below are fictional.
+
+var testNow = time.Date(2026, time.June, 10, 12, 0, 0, 0, time.UTC)
+
+type fakeClient struct {
+	mu       sync.Mutex
+	periods  []usage.Period
+	accounts int
+	source   *usage.Source
+	err      error
+	stale    bool
+}
+
+func (f *fakeClient) Host() string { return "github.com" }
+
+func (f *fakeClient) Account(context.Context) (github.Account, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.accounts++
+	if f.err != nil {
+		return github.Account{}, f.err
+	}
+	return github.Account{Host: "github.com", Login: "octo-test", ID: 4242}, nil
+}
+
+func (f *fakeClient) Usage(_ context.Context, p usage.Period, _ bool) (*github.Snapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.periods = append(f.periods, p)
+	if f.err != nil {
+		return nil, f.err
+	}
+	s := &github.Snapshot{Period: p, Source: f.source, Stale: f.stale}
+	if f.stale {
+		s.Err = errors.New("refresh failed")
+	}
+	return s, nil
+}
+
+func dec(t *testing.T, s string) usage.NullDecimal {
+	t.Helper()
+	d, err := usage.ParseDecimal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return usage.NullDecimal{Decimal: d, Valid: true}
+}
+
+func sampleSource(t *testing.T) *usage.Source {
+	return &usage.Source{Items: []usage.Item{
+		{Date: "2026-06-01T00:00:00Z", Product: "actions", SKU: "actions_linux", UnitType: "Minutes", RepositoryName: "demo-app",
+			Quantity: dec(t, "12"), GrossAmount: dec(t, "0.072"), DiscountAmount: dec(t, "0.072"), NetAmount: dec(t, "0")},
+		{Date: "2026-06-02T00:00:00Z", Product: "actions", SKU: "actions_storage", UnitType: "GigabyteHours", RepositoryName: "sample-lib",
+			Quantity: dec(t, "0.75"), GrossAmount: dec(t, "0.000225"), DiscountAmount: dec(t, "0"), NetAmount: dec(t, "0.000225")},
+	}}
+}
+
+type harness struct {
+	t          *testing.T
+	client     *fakeClient
+	clients    int
+	configPath string
+	stdout     bytes.Buffer
+	stderr     bytes.Buffer
+}
+
+func newHarness(t *testing.T) *harness {
+	return &harness{
+		t:          t,
+		client:     &fakeClient{source: sampleSource(t)},
+		configPath: filepath.Join(t.TempDir(), "gh-actions-cost", "config.json"),
+	}
+}
+
+func (h *harness) run(args ...string) int {
+	h.stdout.Reset()
+	h.stderr.Reset()
+	return run(context.Background(), args, env{
+		stdout:     &h.stdout,
+		stderr:     &h.stderr,
+		now:        func() time.Time { return testNow },
+		configPath: func() (string, error) { return h.configPath, nil },
+		newClient: func() (usageClient, error) {
+			h.clients++
+			return h.client, nil
+		},
+	})
+}
+
+func (h *harness) noFile() {
+	h.t.Helper()
+	if _, err := os.Stat(h.configPath); !errors.Is(err, os.ErrNotExist) {
+		h.t.Errorf("settings file exists: %v", err)
+	}
+}
+
+func TestHelpAndVersionNeedNoAuth(t *testing.T) {
+	for _, args := range [][]string{
+		{"--help"}, {"-h"}, {"--version"}, {"-v"},
+	} {
+		h := newHarness(t)
+		if code := h.run(args...); code != exitOK {
+			t.Errorf("%v exit = %d, stderr = %s", args, code, h.stderr.String())
+		}
+		if h.clients != 0 {
+			t.Errorf("%v created an API client", args)
+		}
+		h.noFile()
+	}
+	h := newHarness(t)
+	h.run("--help")
+	for _, want := range []string{"gh actions-cost", "--format", "--budget", "--month", "--no-open", "-w, --web", "-p, --port", "-l, --lang"} {
+		if !strings.Contains(h.stdout.String(), want) {
+			t.Errorf("help lacks %q", want)
+		}
+	}
+	h.run("--version")
+	if !strings.HasPrefix(h.stdout.String(), "gh actions-cost ") {
+		t.Errorf("version = %q", h.stdout.String())
+	}
+}
+
+func TestInvalidInputsFailBeforeAPI(t *testing.T) {
+	cases := [][]string{
+		{"--port", "-1"}, {"--port", "65536"}, {"-p", "x"},
+		{"--lang", "fr"}, {"-l", "EN"},
+		{"--month", "2026-13"}, {"--month", "2026-6"}, {"-m", "2026-07"}, {"--month", "0000-01"}, {"--month", "June"},
+		{"--budget", "-1"}, {"--budget", "$5"}, {"--budget", "1e2"}, {"--budget", "1,000"}, {"--budget", "2.555"}, {"--budget", ""},
+		{"--format", "xml"}, {"-f", "JSON"},
+		{"--format", "json", "--web"}, {"--format", "csv", "--tui"}, {"--format", "json", "--port", "0"},
+		{"--format", "json", "--no-open"}, {"--format", "json", "--budget", "0"}, {"-f", "csv", "-w"},
+		{"--unknown"}, {"extra"},
+	}
+	for _, args := range cases {
+		h := newHarness(t)
+		if code := h.run(args...); code != exitUsage {
+			t.Errorf("%v exit = %d, want %d; stderr = %s", args, code, exitUsage, h.stderr.String())
+		}
+		if h.clients != 0 {
+			t.Errorf("%v created an API client", args)
+		}
+		if h.stdout.Len() != 0 {
+			t.Errorf("%v wrote to stdout: %s", args, h.stdout.String())
+		}
+		if !strings.HasPrefix(h.stderr.String(), "error: ") {
+			t.Errorf("%v stderr = %q", args, h.stderr.String())
+		}
+		h.noFile()
+	}
+}
+
+func TestValidMonthsAndFlags(t *testing.T) {
+	for _, m := range []string{"2026-06", "2026-05", "2025-12", "1999-01"} {
+		h := newHarness(t)
+		if code := h.run("--format", "json", "--month", m, "--lang", "ja"); code != exitOK {
+			t.Errorf("--month %s exit = %d: %s", m, code, h.stderr.String())
+		}
+		if got := h.client.periods[0].String(); got != m {
+			t.Errorf("requested %s, want %s", got, m)
+		}
+	}
+}
+
+func TestExportJSON(t *testing.T) {
+	h := newHarness(t)
+	// A saved budget must not affect exports.
+	must(t, config.Store{Path: h.configPath}.Update(func(s *config.Settings) error {
+		return s.SetBudget(config.Account{Host: "github.com", UserID: 4242}, usage.NewDecimal(25))
+	}))
+	if code := h.run("--format", "json"); code != exitOK {
+		t.Fatalf("exit = %d: %s", code, h.stderr.String())
+	}
+	if len(h.client.periods) != 1 || h.client.periods[0] != (usage.Period{Year: 2026, Month: time.June}) {
+		t.Errorf("periods = %v", h.client.periods)
+	}
+	var doc map[string]map[string]any
+	if err := json.Unmarshal(h.stdout.Bytes(), &doc); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, h.stdout.String())
+	}
+	if doc["meta"]["period"] != "2026-06" || doc["meta"]["status"] != "complete" {
+		t.Errorf("meta = %v", doc["meta"])
+	}
+	if strings.Contains(strings.ToLower(h.stdout.String()), "budget") {
+		t.Error("export contains a budget")
+	}
+	if !strings.Contains(h.stdout.String(), "0.000225") {
+		t.Error("export lost precision")
+	}
+	if h.stderr.Len() != 0 {
+		t.Errorf("stderr = %q", h.stderr.String())
+	}
+}
+
+func TestExportCSVWithWarnings(t *testing.T) {
+	h := newHarness(t)
+	h.client.source.Gaps = []usage.Gap{{Code: "page_failed"}}
+	h.client.source.Items[0].NetAmount = usage.NullDecimal{}
+	if code := h.run("-f", "csv", "-m", "2026-06"); code != exitOK {
+		t.Fatalf("exit = %d: %s", code, h.stderr.String())
+	}
+	rows, err := csv.NewReader(&h.stdout).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0][0] != "record" || rows[1][0] != "summary" || rows[1][1] != "2026-06" {
+		t.Errorf("first rows = %v", rows[:2])
+	}
+	stderr := h.stderr.String()
+	if !strings.Contains(stderr, "warning: part of the month could not be read") || !strings.Contains(stderr, "warning: 1 rows had missing") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestExportErrors(t *testing.T) {
+	h := newHarness(t)
+	h.client.err = &github.AccessError{Host: "github.com", Action: "reading billing usage", Status: 404, MissingScope: "user"}
+	if code := h.run("--format", "json"); code != exitError {
+		t.Errorf("exit = %d", code)
+	}
+	if h.stdout.Len() != 0 {
+		t.Errorf("stdout = %q", h.stdout.String())
+	}
+	if !strings.Contains(h.stderr.String(), "gh auth refresh -h github.com -s user") {
+		t.Errorf("stderr = %q", h.stderr.String())
+	}
+
+	h = newHarness(t)
+	h.client.stale = true
+	if code := h.run("--format", "json"); code != exitError || h.stdout.Len() != 0 {
+		t.Errorf("stale export exit = %d, stdout = %q", code, h.stdout.String())
+	}
+
+	h = newHarness(t)
+	h.client.source = nil
+	if code := h.run("--format", "csv"); code != exitError || h.stdout.Len() != 0 {
+		t.Errorf("missing report exit = %d", code)
+	}
+}
+
+func TestExportIgnoresInvalidSettingsFile(t *testing.T) {
+	h := newHarness(t)
+	must(t, os.MkdirAll(filepath.Dir(h.configPath), 0o700))
+	must(t, os.WriteFile(h.configPath, []byte("{"), 0o600))
+	if code := h.run("--format", "json"); code != exitOK {
+		t.Errorf("exit = %d: %s", code, h.stderr.String())
+	}
+}
+
+func TestInteractiveNotAvailableYet(t *testing.T) {
+	for _, args := range [][]string{{}, {"--tui"}, {"--web"}, {"-w", "--tui", "-p", "9876", "--no-open"}, {"--budget", "0", "--lang", "ja"}} {
+		h := newHarness(t)
+		if code := h.run(args...); code != exitError {
+			t.Errorf("%v exit = %d", args, code)
+		}
+		if !strings.Contains(h.stderr.String(), "not available yet") || h.clients != 0 {
+			t.Errorf("%v stderr = %q, clients = %d", args, h.stderr.String(), h.clients)
+		}
+		h.noFile()
+	}
+}
+
+func parse(t *testing.T, args ...string) (Options, error) {
+	t.Helper()
+	var f rootFlags
+	c := &cobra.Command{}
+	addRootFlags(c, &f)
+	must(t, c.ParseFlags(args))
+	return parseOptions(c, f, testNow)
+}
+
+func TestParseOptions(t *testing.T) {
+	opts, err := parse(t, "--web", "--port", "0")
+	must(t, err)
+	if opts.TUI || !opts.Web || !opts.PortSet || opts.Port != 0 || opts.Budget != nil || opts.Lang != "" || opts.Format != "" {
+		t.Errorf("opts = %+v", opts)
+	}
+
+	opts, err = parse(t, "--budget", "0", "-l", "ja", "-p", "65535")
+	must(t, err)
+	if !opts.TUI || opts.Web || opts.Port != 65535 || opts.Budget == nil || !opts.Budget.IsZero() || opts.Lang != "ja" {
+		t.Errorf("opts = %+v", opts)
+	}
+	if opts.Period != (usage.Period{Year: 2026, Month: time.June}) {
+		t.Errorf("default period = %v", opts.Period)
+	}
+
+	opts, err = parse(t, "--web", "--tui", "--budget", "25.50")
+	must(t, err)
+	if !opts.TUI || !opts.Web || opts.Budget.String() != "25.5" {
+		t.Errorf("opts = %+v", opts)
+	}
+
+	opts, err = parse(t, "-f", "csv", "-m", "2026-01", "--lang", "en")
+	must(t, err)
+	if opts.Format != "csv" || opts.Period.String() != "2026-01" {
+		t.Errorf("opts = %+v", opts)
+	}
+
+	// The month check uses UTC: 2026-07-01 in JST is still June in UTC.
+	if _, err := parseMonth("2026-07", time.Date(2026, time.June, 30, 20, 0, 0, 0, time.UTC)); err == nil {
+		t.Error("July accepted on June 30 UTC")
+	}
+	if _, err := parseMonth("2026-07", time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Errorf("July rejected on July 1 UTC: %v", err)
+	}
+}
+
+func TestResolveLangAndBudget(t *testing.T) {
+	acct := config.Account{Host: "github.com", UserID: 4242}
+	other := config.Account{Host: "github.com", UserID: 7}
+	var s config.Settings
+	if got := resolveLang("", &s); got != "en" {
+		t.Errorf("default lang = %s", got)
+	}
+	must(t, s.SetLang("ja"))
+	if got := resolveLang("", &s); got != "ja" {
+		t.Errorf("saved lang = %s", got)
+	}
+	if got := resolveLang("en", &s); got != "en" {
+		t.Errorf("explicit lang = %s", got)
+	}
+
+	if got := resolveBudget(nil, &s, acct); got != nil {
+		t.Errorf("no budget = %v", got)
+	}
+	must(t, s.SetBudget(acct, usage.NewDecimal(25)))
+	if got := resolveBudget(nil, &s, acct); got == nil || got.String() != "25" {
+		t.Errorf("saved budget = %v", got)
+	}
+	if got := resolveBudget(nil, &s, other); got != nil {
+		t.Errorf("other account budget = %v", got)
+	}
+	zero := usage.NewDecimal(0)
+	if got := resolveBudget(&zero, &s, acct); got == nil || !got.IsZero() {
+		t.Errorf("explicit zero = %v", got)
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
