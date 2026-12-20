@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md)
 
-Track personal GitHub Actions usage from the terminal. Find a spike on a daily line chart and select the date to see which repositories contributed.
+See how many runner minutes your personal GitHub account used, which repositories drove a spike and how much Actions cost after discounts.
 
 **Status — scaffold only.** The current command prints a greeting and queries the signed-in user. All usage views and flags below are planned.
 
@@ -19,8 +19,14 @@ gh actions-cost --format csv > usage.csv
 
 Use the arrow keys to navigate and Enter for details. Press `o` to start the local dashboard on an available port, then `q` to quit both views. The dashboard runs on `127.0.0.1`. Web assets ship in the binary.
 
+## Reading the report
+
+**Overview** shows metered runner minutes and net Actions cost for the UTC month. Explore a date in **Daily** or a project in **Repositories**. **Costs** breaks down gross cost, discounts and net cost by billing category, including storage. Free public runs can add minutes without adding to your bill.
+
+Optionally run `gh actions-cost --budget 25` to compare monthly net Actions cost with a local USD target. This example uses a fictional amount. The tool works without a target and never changes GitHub budgets or stops workflows.
+
 ## Billing access
 
-Personal usage reports require Plan read permission on a supported user token. Access through an existing `gh` login needs verification. Allowance consumption, credit balances, budgets and final charges are under investigation. See [billing sources](docs/en/billing.md).
+The prebuilt extension uses your GitHub CLI login. Run `gh auth login` if needed. If the API reports a missing OAuth `user` scope, review the permission before running `gh auth refresh -h github.com -s user`. This also grants profile write access. In testing, `read:user` revealed the plan but both billing reads still failed. See [authentication options and billing limits](docs/en/billing.md).
 
 [Specification](docs/en/specification.md) · [Architecture](docs/en/architecture.md) · [Decisions](docs/en/decisions.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
