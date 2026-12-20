@@ -2,7 +2,7 @@
 
 [日本語](../ja/specification.md)
 
-All behaviors below are planned. The current build is a scaffold.
+Local settings, the flags and JSON/CSV exports are implemented. The views, keys and server lifecycle are planned; until then the default command and `--web` report that they are not available yet.
 
 ## Views
 
@@ -49,7 +49,7 @@ Budget comparisons are display-only. Reject `--budget` with `--format` to avoid 
 | `-f`, `--format` | `json` or `csv` to stdout without UI. Reject explicit UI, server, budget and language flags. |
 | `-h`, `--help`, `-v`, `--version` | Print help or version without authentication. |
 
-Reject invalid values before API access. Send errors to stderr and exit nonzero.
+Reject invalid values before API access. Send errors to stderr and exit nonzero: 2 for invalid flags, arguments or values, 1 for other failures. A partial export still exits 0 with warnings on stderr.
 
 ## Local settings
 
@@ -70,6 +70,8 @@ Only explicit configuration changes write to `gh-actions-cost/config.json` under
 ## Export contract
 
 JSON separates `meta` (schemaVersion, generatedAt, timezone, currency, period, status, warnings) from `result` (summary, daily, repositories, skus). Version the schema independently of the CLI. Keep keys language-independent. Use `partial` and a warning code for partial failures. Keep unknown source values null even when totals use a zero fallback. CSV and JSON preserve numeric precision without display symbols. Send diagnostics to stderr.
+
+Schema version 1 adds a `categories` split (runner, storage, other) and a month-end `forecast` to the summary. Every total carries `rows` and `incomplete`. Future days and unknown totals are null, and unattributed usage has a null repository name. CSV is one table built from the same data: a `record` column (`summary`, `category`, `forecast`, `day`, `repository`, `sku`), the period, then the same values with unknown cells empty. Repository, SKU and unit labels in CSV are neutralized against spreadsheet formulas and control characters.
 
 ## Keys and server lifecycle
 

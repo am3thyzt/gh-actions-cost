@@ -145,7 +145,8 @@ Net cost is metered Actions usage after discounts. It is not a final charge
 and does not show credits or the remaining included allowance. --budget is a
 local comparison target, independent of GitHub budgets.`,
 		Example: `  gh actions-cost --format json
-  gh actions-cost --month 2026-06 --format csv > usage.csv`,
+  gh actions-cost --month 2026-06 --format csv > usage.csv
+  gh actions-cost config set budget 25`,
 		Args:          noArgs,
 		Version:       buildVersion(),
 		SilenceUsage:  true,
@@ -167,6 +168,7 @@ local comparison target, independent of GitHub budgets.`,
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
 
 	addRootFlags(root, &f)
+	root.AddCommand(newConfigCmd(e))
 	return root
 }
 

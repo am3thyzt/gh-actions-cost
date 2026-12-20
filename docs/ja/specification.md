@@ -2,7 +2,7 @@
 
 [English](../en/specification.md)
 
-以下はすべて予定です。現在はひな形のみです。
+ローカル設定、フラグ、JSON・CSV の出力は実装済みです。画面、キー操作、サーバーの起動と終了は予定で、それまでは既定のコマンドと `--web` はまだ使えない旨を表示します。
 
 ## 画面
 
@@ -49,7 +49,7 @@
 | `-f`, `--format` | `json` または `csv` を標準出力。画面、サーバー、予算、言語の明示指定とは併用不可。 |
 | `-h`, `--help`, `-v`, `--version` | 認証せずヘルプまたはバージョンを表示。 |
 
-不正な値は API 呼び出し前に検出し、標準エラーに理由を出して異常終了します。
+不正な値は API 呼び出し前に検出し、標準エラーに理由を出して異常終了します。フラグ・引数・値の誤りは終了コード 2、それ以外の失敗は 1 です。部分的な出力は標準エラーに警告を出し、0 で終了します。
 
 ## ローカル設定
 
@@ -70,6 +70,8 @@ OS のユーザー設定ディレクトリ内の `gh-actions-cost/config.json` �
 ## 出力仕様
 
 JSON は `meta`（schemaVersion、generatedAt、timezone、currency、period、status、warnings）と `result`（summary、daily、repositories、skus）に分けます。スキーマは CLI と独立してバージョン管理し、キーは言語に依存させません。一部取得失敗時は `partial` と警告コードを返します。合計でゼロ補完しても元の不明値は null とします。CSV と JSON の数値は表示用の記号を付けず精度を保持し、診断は標準エラーに出します。
+
+スキーマのバージョン 1 では、summary に課金区分（runner、storage、other）の内訳 `categories` と月末予測 `forecast` を含めます。各合計には `rows` と `incomplete` が付きます。未来の日と不明な合計は null、帰属不明の利用はリポジトリ名を null にします。CSV は同じデータから作る 1 つの表で、`record` 列（`summary`、`category`、`forecast`、`day`、`repository`、`sku`）、期間、同じ値の順に並べ、不明な値は空欄にします。CSV のリポジトリ名、SKU、単位は、表計算ソフトの数式や制御文字として解釈されないよう無害化します。
 
 ## キー操作とサーバー
 

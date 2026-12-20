@@ -4,19 +4,26 @@
 
 See how many runner minutes your personal GitHub account used, which repositories drove a spike and how much Actions cost after discounts.
 
-**Status — scaffold only.** The current command prints a greeting and queries the signed-in user. All usage views and flags below are planned.
+**Status — early development, not released yet.** JSON and CSV exports and the `config` commands work. The terminal UI and the web dashboard are planned.
 
-## Planned usage after release
+## Usage
+
+```sh
+gh actions-cost --format json
+gh actions-cost --month 2026-06 --format csv > usage.csv
+gh actions-cost config set lang ja
+gh actions-cost config set budget 25
+```
+
+Exports go to stdout and warnings to stderr. Invalid flags exit with status 2 and other errors with status 1. See the [export contract](docs/en/specification.md#export-contract).
+
+Planned after the terminal UI and dashboard land:
 
 ```sh
 gh extension install am3thyzt/gh-actions-cost
 gh actions-cost
 gh actions-cost --lang ja
-gh actions-cost config set lang ja
-gh actions-cost --month 2026-06 --format json
 gh actions-cost --web --port 9876 --no-open
-gh actions-cost --format json
-gh actions-cost --format csv > usage.csv
 ```
 
 Use the arrow keys to navigate and Enter for details. Press `o` to start the local dashboard on an available port, then `q` to quit both views. The dashboard runs on `127.0.0.1`. Web assets ship in the binary.

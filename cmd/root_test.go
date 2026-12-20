@@ -119,6 +119,7 @@ func (h *harness) noFile() {
 func TestHelpAndVersionNeedNoAuth(t *testing.T) {
 	for _, args := range [][]string{
 		{"--help"}, {"-h"}, {"--version"}, {"-v"},
+		{"config", "--help"}, {"config"}, {"config", "set", "--help"},
 	} {
 		h := newHarness(t)
 		if code := h.run(args...); code != exitOK {
@@ -131,7 +132,7 @@ func TestHelpAndVersionNeedNoAuth(t *testing.T) {
 	}
 	h := newHarness(t)
 	h.run("--help")
-	for _, want := range []string{"gh actions-cost", "--format", "--budget", "--month", "--no-open", "-w, --web", "-p, --port", "-l, --lang"} {
+	for _, want := range []string{"gh actions-cost", "--format", "--budget", "--month", "--no-open", "-w, --web", "-p, --port", "-l, --lang", "config"} {
 		if !strings.Contains(h.stdout.String(), want) {
 			t.Errorf("help lacks %q", want)
 		}
@@ -153,6 +154,9 @@ func TestInvalidInputsFailBeforeAPI(t *testing.T) {
 		{"--format", "json", "--no-open"}, {"--format", "json", "--budget", "0"}, {"-f", "csv", "-w"},
 		{"--format", "json", "--lang", "en"}, {"-f", "csv", "-l", "ja"},
 		{"--unknown"}, {"extra"},
+		{"config", "set", "lang"}, {"config", "set", "theme", "dark"}, {"config", "get"},
+		{"config", "set", "lang", "fr"}, {"config", "set", "budget", "-3"}, {"config", "unset", "x"},
+		{"config", "path", "x"}, {"config", "nope"},
 	}
 	for _, args := range cases {
 		h := newHarness(t)

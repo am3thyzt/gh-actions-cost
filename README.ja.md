@@ -4,19 +4,26 @@
 
 個人アカウントの GitHub Actions でランナーを何分使い、どのリポジトリで使用量が増え、割引後にいくらかかったかを確認するツールです。
 
-**現在はひな形のみです。** 現在のコマンドは挨拶を表示し、認証ユーザーの情報を問い合わせます。以下の画面とフラグはすべて実装予定です。
+**現在は開発初期で、未リリースです。** JSON・CSV の出力と `config` コマンドは使えます。ターミナル画面と Web 画面は実装予定です。
 
-## リリース後の利用例（予定）
+## 使い方
+
+```sh
+gh actions-cost --format json
+gh actions-cost --month 2026-06 --format csv > usage.csv
+gh actions-cost config set lang ja
+gh actions-cost config set budget 25
+```
+
+出力は標準出力に、警告は標準エラーに出します。フラグの誤りは終了コード 2、それ以外のエラーは 1 です。詳しくは[出力仕様](docs/ja/specification.md#出力仕様)を参照してください。
+
+ターミナル画面と Web 画面の実装後の利用例（予定）:
 
 ```sh
 gh extension install am3thyzt/gh-actions-cost
 gh actions-cost
 gh actions-cost --lang ja
-gh actions-cost config set lang ja
-gh actions-cost --month 2026-06 --format json
 gh actions-cost --web --port 9876 --no-open
-gh actions-cost --format json
-gh actions-cost --format csv > usage.csv
 ```
 
 矢印キーで移動し、Enter で詳細を表示します。`o` で空きポートにローカル画面を起動し、`q` で両方を終了します。Web 画面は `127.0.0.1` で動作し、必要なファイルはバイナリに同梱します。
