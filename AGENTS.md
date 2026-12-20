@@ -4,7 +4,7 @@ Guidance for AI coding agents working in this repository. For humans, see [CONTR
 
 ## Project
 
-`gh-actions-cost`: a Go GitHub CLI extension that measures GitHub Actions usage (minutes and cost) for a personal account. Not implemented yet; only the scaffold exists. Treat features in the README as **Planned** unless the code exists.
+`gh-actions-cost`: a Go GitHub CLI extension that measures GitHub Actions usage (minutes and cost) for a personal account. Mostly not implemented yet: only the scaffold and the `internal/usage` aggregation exist. Treat features in the README as **Planned** unless the code exists.
 
 ## Layout
 
