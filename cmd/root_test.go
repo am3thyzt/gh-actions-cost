@@ -152,7 +152,6 @@ func TestInvalidInputsFailBeforeAPI(t *testing.T) {
 		{"--format", "json", "--web"}, {"--format", "csv", "--tui"}, {"--format", "json", "--port", "0"},
 		{"--format", "json", "--no-open"}, {"--format", "json", "--budget", "0"}, {"-f", "csv", "-w"},
 		{"--format", "json", "--lang", "en"}, {"-f", "csv", "-l", "ja"},
-		{"--port", "9876"}, {"-p", "0"}, {"--tui", "--port", "9876"}, {"--no-open"}, {"--tui", "--no-open"},
 		{"--unknown"}, {"extra"},
 	}
 	for _, args := range cases {
@@ -271,7 +270,11 @@ func TestExportIgnoresInvalidSettingsFile(t *testing.T) {
 }
 
 func TestInteractiveNotAvailableYet(t *testing.T) {
-	for _, args := range [][]string{{}, {"--tui"}, {"--web"}, {"-w", "--tui", "-p", "9876", "--no-open"}, {"--budget", "0", "--lang", "ja"}} {
+	for _, args := range [][]string{
+		{}, {"--tui"}, {"--web"}, {"-w", "--tui", "-p", "9876", "--no-open"}, {"--budget", "0", "--lang", "ja"},
+		// The TUI can start the dashboard later with o, so these apply too.
+		{"--port", "9876"}, {"-p", "0"}, {"--tui", "--port", "9876"}, {"--no-open"}, {"--tui", "--no-open"},
+	} {
 		h := newHarness(t)
 		if code := h.run(args...); code != exitError {
 			t.Errorf("%v exit = %d", args, code)
@@ -299,9 +302,9 @@ func TestParseOptions(t *testing.T) {
 		t.Errorf("opts = %+v", opts)
 	}
 
-	opts, err = parse(t, "--budget", "0", "-l", "ja")
+	opts, err = parse(t, "--budget", "0", "-l", "ja", "-p", "9876", "--no-open")
 	must(t, err)
-	if !opts.TUI || opts.Web || opts.PortSet || opts.Budget == nil || !opts.Budget.IsZero() || opts.Lang != "ja" {
+	if !opts.TUI || opts.Web || !opts.PortSet || opts.Port != 9876 || !opts.NoOpen || opts.Budget == nil || !opts.Budget.IsZero() || opts.Lang != "ja" {
 		t.Errorf("opts = %+v", opts)
 	}
 	if opts.Period != (usage.Period{Year: 2026, Month: time.June}) {

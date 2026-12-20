@@ -41,8 +41,8 @@ Budget comparisons are display-only. Reject `--budget` with `--format` to avoid 
 | --- | --- |
 | `--tui` | Default. Start the terminal UI only. |
 | `-w`, `--web` | Start the dashboard and open a browser. Add `--tui` for both. |
-| `-p`, `--port` | With `--web` only. 0 (default) lets the OS choose. Reserve 1–65535 only at server start. Report conflicts without switching ports. |
-| `--no-open` | With `--web` only. Suppress automatic browser launch. Print the URL. |
+| `-p`, `--port` | Applies to `--web` and to a dashboard started later with `o`. 0 (default) lets the OS choose. Reserve 1–65535 only at server start. Report conflicts without switching ports. |
+| `--no-open` | Suppress automatic browser launch when the dashboard starts. Print the URL. |
 | `-l`, `--lang` | Default `en` or `ja`. Web inherits the language and offers a switch. |
 | `-m`, `--month YYYY-MM` | Default to the current UTC month. Reject invalid or future months. Applies to views and exports. |
 | `--budget USD` | Optional nonnegative USD amount with up to two decimal places, e.g. `25.50`. Reject signs, currency symbols, exponents and grouping separators. |
