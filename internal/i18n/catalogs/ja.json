@@ -43,7 +43,7 @@
   "forecast.value": "{date}までに約 {minutes} 分",
   "header.month": "{month}（UTC）",
   "help.back": "詳細を閉じて元の行に戻る",
-  "help.billing": "GitHub の請求ページをブラウザーで開く（コストタブ）",
+  "help.billing": "GitHub の請求ページをブラウザーで開く（どのタブでも使えます）",
   "help.cumulative": "グラフを日別と累計で切り替える",
   "help.help": "このヘルプを表示する・閉じる",
   "help.metric": "使用分数と割引後利用額を切り替える",

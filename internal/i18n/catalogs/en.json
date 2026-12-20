@@ -43,7 +43,7 @@
   "forecast.value": "about {minutes} min by {date}",
   "header.month": "{month} UTC",
   "help.back": "Close the details and return to the same row",
-  "help.billing": "Open GitHub Billing in the browser (Costs)",
+  "help.billing": "Open GitHub Billing in the browser (any tab)",
   "help.cumulative": "Switch charts between daily and cumulative",
   "help.help": "Show or close this help",
   "help.metric": "Switch between runner minutes and net cost",
