@@ -65,8 +65,9 @@ type env struct {
 	terminal func() bool
 	// runTUI shows the terminal UI until the user quits.
 	runTUI func(ctx context.Context, cfg tui.Config) error
-	// openURL opens a URL in the user's browser.
-	openURL func(url string) error
+	// openURL opens a URL in the user's browser. The terminal UI calls it
+	// after releasing the terminal; stdout and stderr are the terminal's.
+	openURL func(url string, stdout, stderr io.Writer) error
 }
 
 // Execute runs the command with the process arguments and exits.
@@ -85,9 +86,8 @@ func Execute() {
 			return t.IsTerminalOutput() && term.IsTerminal(os.Stdin)
 		},
 		runTUI: tui.Run,
-		openURL: func(url string) error {
-			// Browser output would draw over the terminal UI.
-			return browser.New("", io.Discard, io.Discard).Browse(url)
+		openURL: func(url string, stdout, stderr io.Writer) error {
+			return browser.New("", stdout, stderr).Browse(url)
 		},
 	})
 	stop()
@@ -327,8 +327,8 @@ func runInteractive(ctx context.Context, e env, opts Options) error {
 		Period: opts.Period,
 		Now:    e.now,
 		Load:   reportLoader(e, opts, settings, client),
-		OpenBilling: func() error {
-			return e.openURL(billingURL(client.Host()))
+		OpenBilling: func(stdout, stderr io.Writer) error {
+			return e.openURL(billingURL(client.Host()), stdout, stderr)
 		},
 	})
 }
@@ -343,7 +343,14 @@ func reportLoader(e env, opts Options, settings *config.Settings, client usageCl
 		if err != nil {
 			return tui.Data{}, err
 		}
-		report, err := usage.Build(p, e.now(), snap.Source)
+		// Classify days as of the read, not as of now. A cached or stale
+		// snapshot must not show days after it was read as closed zeros,
+		// or understate the forecast.
+		asOf := snap.FetchedAt
+		if asOf.IsZero() {
+			asOf = e.now()
+		}
+		report, err := usage.Build(p, asOf, snap.Source)
 		if err != nil {
 			return tui.Data{}, err
 		}

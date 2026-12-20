@@ -75,7 +75,7 @@ Schema version 1 adds a `categories` split (runner, storage, other) and a month-
 
 ## Keys and server lifecycle
 
-←/→ switch tabs, ↑/↓ select rows, Enter opens details, Esc returns. Use `[` / `]` for months, `m` for metrics, `g` for daily/cumulative, `s` to sort, `r` to refresh and `?` for help. Tab and 1–4 also switch tabs, PgUp/PgDn/Home/End move by pages, and `b` opens GitHub Billing from Costs.
+←/→ switch tabs, ↑/↓ select rows, Enter opens details, Esc returns. Use `[` / `]` for months, `m` for metrics, `g` for daily/cumulative, `s` to sort, `r` to refresh and `?` for help. Tab and 1–4 also switch tabs, PgUp/PgDn/Home/End move by pages, and `b` opens GitHub Billing from any tab after releasing the terminal, so the browser launcher cannot draw over the UI.
 
 The terminal UI needs an interactive terminal; otherwise it exits 1 and suggests `--format`. Below 60×16 it asks for a larger window. Charts leave days that have not started blank and mark a day without rows `·`, a measured zero `_` and an unknown value `?`. Every state also has a text marker: `›` for the selected row, brackets for the active tab, `!` for warnings and `!!` for errors.
 

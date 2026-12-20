@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,8 @@ type fakeClient struct {
 	source   *usage.Source
 	err      error
 	stale    bool
+	// fetchedAt is the snapshot's read time; zero leaves it unset.
+	fetchedAt time.Time
 }
 
 func (f *fakeClient) Host() string { return "github.com" }
@@ -53,7 +56,7 @@ func (f *fakeClient) Usage(_ context.Context, p usage.Period, _ bool) (*github.S
 	if f.err != nil {
 		return nil, f.err
 	}
-	s := &github.Snapshot{Period: p, Source: f.source, Stale: f.stale}
+	s := &github.Snapshot{Period: p, Source: f.source, Stale: f.stale, FetchedAt: f.fetchedAt}
 	if f.stale {
 		s.Err = errors.New("refresh failed")
 	}
@@ -88,6 +91,8 @@ type harness struct {
 	notTTY     bool
 	tui        *tui.Config // the configuration the TUI started with
 	opened     []string
+	openOut    []io.Writer
+	now        time.Time // zero means testNow
 }
 
 func newHarness(t *testing.T) *harness {
@@ -102,9 +107,14 @@ func (h *harness) run(args ...string) int {
 	h.stdout.Reset()
 	h.stderr.Reset()
 	return run(context.Background(), args, env{
-		stdout:     &h.stdout,
-		stderr:     &h.stderr,
-		now:        func() time.Time { return testNow },
+		stdout: &h.stdout,
+		stderr: &h.stderr,
+		now: func() time.Time {
+			if !h.now.IsZero() {
+				return h.now
+			}
+			return testNow
+		},
 		configPath: func() (string, error) { return h.configPath, nil },
 		newClient: func() (usageClient, error) {
 			h.clients++
@@ -115,8 +125,9 @@ func (h *harness) run(args ...string) int {
 			h.tui = &cfg
 			return nil
 		},
-		openURL: func(url string) error {
+		openURL: func(url string, stdout, stderr io.Writer) error {
 			h.opened = append(h.opened, url)
+			h.openOut = append(h.openOut, stdout, stderr)
 			return nil
 		},
 	})
@@ -369,10 +380,15 @@ func TestTUIConfig(t *testing.T) {
 		t.Errorf("lang = %s, target = %v", h.tui.Lang, d.Target)
 	}
 
-	// The billing key opens the account's host.
-	must(t, h.tui.OpenBilling())
+	// The billing key opens the account's host with the writers the TUI
+	// passes once it has released the terminal.
+	var out, errOut bytes.Buffer
+	must(t, h.tui.OpenBilling(&out, &errOut))
 	if len(h.opened) != 1 || h.opened[0] != "https://github.com/settings/billing/usage" {
 		t.Errorf("opened %v", h.opened)
+	}
+	if len(h.openOut) != 2 || h.openOut[0] != &out || h.openOut[1] != &errOut {
+		t.Errorf("opener got writers %v", h.openOut)
 	}
 	if h.tui.OpenDashboard != nil {
 		t.Error("dashboard offered before #12")
@@ -490,5 +506,44 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A snapshot is classified as of its read time, so days after the read are
+// not drawn as closed zeros and the forecast is not understated.
+func TestTUILoaderUsesTheReadTime(t *testing.T) {
+	h := newHarness(t)
+	src := &usage.Source{}
+	for day := 1; day <= 10; day++ {
+		src.Items = append(src.Items, usage.Item{
+			Date: time.Date(2026, time.June, day, 0, 0, 0, 0, time.UTC).Format(time.RFC3339), Product: "actions",
+			SKU: "actions_linux", UnitType: "Minutes", RepositoryName: "demo-app",
+			Quantity: dec(t, "100"), GrossAmount: dec(t, "0.6"), DiscountAmount: dec(t, "0.6"), NetAmount: dec(t, "0"),
+		})
+	}
+	h.client.source = src
+	h.client.fetchedAt = time.Date(2026, time.June, 10, 23, 0, 0, 0, time.UTC) // read late on June 10
+	h.now = time.Date(2026, time.June, 13, 9, 0, 0, 0, time.UTC)               // shown on June 13
+	must(t, errorIf(h.run() != exitOK, h.stderr.String()))
+	d, err := h.tui.Load(context.Background(), h.tui.Period, false)
+	must(t, err)
+	r := d.Report
+	if !r.AsOf.Equal(h.client.fetchedAt) {
+		t.Errorf("AsOf = %v, want the read time", r.AsOf)
+	}
+	if r.Days[9].Status != usage.DayProvisional || r.Days[10].Known() || r.Days[11].Known() {
+		t.Errorf("days 10-12: %s, known %t, %t", r.Days[9].Status, r.Days[10].Known(), r.Days[11].Known())
+	}
+	// 1,000 minutes so far, 100 per completed day, 20 days after June 10.
+	if f := r.Forecast(); !f.Available || f.Minutes.Value.String() != "3000" {
+		t.Errorf("forecast = %+v, want 3000 minutes", f)
+	}
+
+	// Without a read time the current time is used.
+	h.client.fetchedAt = time.Time{}
+	d, err = h.tui.Load(context.Background(), h.tui.Period, false)
+	must(t, err)
+	if !d.Report.AsOf.Equal(h.now) {
+		t.Errorf("AsOf without a read time = %v", d.Report.AsOf)
 	}
 }
