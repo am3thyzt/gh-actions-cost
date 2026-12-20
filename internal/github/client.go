@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -147,9 +148,9 @@ type AccessError struct {
 	RateLimited bool
 	// RetryAt is when the rate limit resets, if known.
 	RetryAt time.Time
-	// MissingScope is the OAuth scope that the endpoint accepts and the
-	// token lacks. It is set only when the response lists both the token's
-	// scopes and the accepted scopes.
+	// MissingScope is "user" when the response shows that the endpoint
+	// accepts the user OAuth scope and the token lacks it. It is empty
+	// otherwise, including for any other missing scope.
 	MissingScope string
 }
 
@@ -218,31 +219,25 @@ func retryAt(h http.Header, now time.Time) time.Time {
 	return time.Time{}
 }
 
-// missingScope returns an accepted OAuth scope that the token lacks. It
-// returns "" unless the token's scopes are known (the header is present,
-// even if empty) and none of the accepted scopes is granted.
+// missingScope returns "user" when there is evidence that the token lacks
+// the user OAuth scope: the token's scopes are known (the header is present,
+// even if empty), the endpoint lists "user" among its accepted scopes, and
+// the token holds none of the accepted scopes. Otherwise it returns "", so no
+// re-authorization is suggested for any other scope.
 func missingScope(granted, accepted string, grantedKnown bool) string {
 	if !grantedKnown {
 		return ""
 	}
 	acc := splitScopes(accepted)
-	if len(acc) == 0 {
+	if !slices.Contains(acc, "user") {
 		return ""
 	}
-	have := splitScopes(granted)
-	for _, s := range acc {
-		for _, g := range have {
-			if s == g {
-				return ""
-			}
+	for _, g := range splitScopes(granted) {
+		if slices.Contains(acc, g) {
+			return ""
 		}
 	}
-	for _, s := range acc {
-		if s == "user" {
-			return s
-		}
-	}
-	return acc[0]
+	return "user"
 }
 
 func splitScopes(s string) []string {

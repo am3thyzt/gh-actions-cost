@@ -135,6 +135,19 @@ func TestAccessErrors(t *testing.T) {
 			avoidText: []string{"gh auth refresh"},
 		},
 		{
+			name:      "other accepted scope",
+			status:    http.StatusNotFound,
+			headers:   map[string]string{"X-OAuth-Scopes": "repo", "X-Accepted-OAuth-Scopes": "admin:org"},
+			wantText:  []string{"Plan", "enhanced billing"},
+			avoidText: []string{"gh auth refresh", "admin:org", "profile"},
+		},
+		{
+			name:      "no accepted scopes listed",
+			status:    http.StatusForbidden,
+			headers:   map[string]string{"X-OAuth-Scopes": "repo"},
+			avoidText: []string{"gh auth refresh", "profile"},
+		},
+		{
 			name:        "primary rate limit",
 			status:      http.StatusForbidden,
 			headers:     map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": fmt.Sprint(reset.Unix()), "X-OAuth-Scopes": "repo", "X-Accepted-OAuth-Scopes": "user"},
@@ -230,6 +243,9 @@ func TestMissingScope(t *testing.T) {
 		{"repo", "", true, ""},
 		{"repo", "read:user, user", true, "user"},
 		{"read:user", "read:user, user", true, ""},
+		{"repo", "admin:org", true, ""},
+		{"", "admin:org", true, ""},
+		{"repo", "read:org, admin:org", true, ""},
 	}
 	for _, tc := range cases {
 		if got := missingScope(tc.granted, tc.accepted, tc.known); got != tc.want {
