@@ -17,9 +17,10 @@ Personal accounts, checked 2026-12-20. The planned views should share a monthly 
 ## Authentication
 
 - **Verified** — With an existing GitHub CLI OAuth login, `GET /user` returned a login but omitted `plan`. Both monthly requests below returned **404** and advertised `user` in `X-Accepted-OAuth-Scopes`. The CLI diagnosed a missing scope. The report's documented status list omits 404. A previous integration received 403 on both endpoints.
+- **Verified** — With gh 2.45.0, adding `read:user` exposed `plan.name` but both billing reads still returned 404. Adding `user` made both return 200 with the existing OAuth login. No separate PAT was needed. For a confirmed scope mismatch, offer `gh auth refresh -h github.com -s user` with an explanation of the broader access. Never run it automatically.
 - **Documented** — Start with `gh auth status` and resolve the current login via `gh api user --jq .login`. The private profile response (OAuth/classic PAT with `read:user` or `user`) can include `plan.name`. The report requires enhanced billing. GitHub describes the new platform as generally available.
 - **Documented** — Both billing reads list fine-grained PATs and GitHub App **user** tokens with **Plan (read)**. Installation tokens are not listed. The OAuth `user` scope includes profile write access. Obtain consent before broadening access.
-- **Unverified** — Success with broader OAuth access, a classic PAT, or Plan read alone. Do not assume a PAT is mandatory. On 403 check rate headers, token type, permissions and account eligibility. On 404 also check the authenticated login and accepted scopes. Keep credentials and reports out of logs.
+- **Unverified** — Classic PAT and isolated Plan read tests remain open. On 403 check rate headers, token type, permissions and account eligibility. On 404 also check the authenticated login and accepted scopes. Keep credentials and reports out of logs.
 
 ## API Endpoints
 
@@ -49,7 +50,7 @@ The examples use different SKU formats (`Actions Linux` and `actions_linux`). Pr
 
 ## Data Availability
 
-**Unverified** — Successful payloads, additional fields, omission rules, filter behavior, previous-month access, response sizes and Billing UI reconciliation remain open. Error bodies provide no usage evidence.
+**Verified** — Both monthly responses contained the fields and types above without missing or null item values in the sample. With `product=Actions`, Summary also returned a top-level `product` absent from the example. The current and previous monthly reports succeeded. **Unverified** — Other omission conditions and Billing UI comparisons.
 
 ## Monthly Allowance
 
@@ -63,11 +64,13 @@ The examples use different SKU formats (`Actions Linux` and `actions_linux`). Pr
 
 ## Daily Usage
 
-**Unverified** — Compare a completed active UTC day's rows and totals with the same slice of the monthly report and a filtered summary. Check both month edges and the previous month. Keep absent days, incomplete days and future dates distinct from confirmed zero. No Actions freshness guarantee identified.
+**Verified** — Monthly rows carried UTC timestamps ending in `Z` where the example shows just a date. For one completed active day, the monthly UTC slice matched the day query row for row. The previous month included both boundary dates. Current-day rows were present. No explicit zero-quantity rows were observed.
+
+**Unverified** — Empty-day behavior, exact cutoff and reporting lag. Preserve gaps until zero usage is confirmed.
 
 ## Repository Breakdown
 
-**Documented** — Report examples include repository attribution. Group by returned name and retain a separate unattributed bucket. Compare with a repository-filtered summary. Neither example provides workflow attribution. Defer Runs and Jobs reads to separate runtime analysis.
+**Verified** — The report returned bare repository names where the example shows owner/name. The Summary filter used `owner/repository` and matched local totals for the tested repository. Retain an unattributed bucket for missing names. Neither example provides workflow attribution. Defer Runs and Jobs reads to separate runtime analysis.
 
 ## Credits
 
@@ -85,7 +88,7 @@ The examples use different SKU formats (`Actions Linux` and `actions_linux`). Pr
 
 ## Aggregation Rules
 
-**Unverified** — Proposed until successful reads confirm granularity.
+**Verified** — After mapping SKU and unit labels (including `GigabyteHours` to `gigabyte-hours`), report quantities matched Summary gross quantities and all three amounts matched by SKU for the month, selected day and selected repository. A SKU filter reproduced the corresponding Summary subset. Gross minus discount equaled net for sampled amounts and monthly Summary quantities. Quantity times unit price did not always exactly reproduce gross cost. Use returned amounts.
 
 1. Filter Actions locally. Sum minute rows only for minutes. Preserve SKU and unit. Sum each USD column independently across applicable rows, including non-minute usage for total Actions cost. Round only for display.
 2. Compare Summary by matching scope, unit and SKU. Never add the two sources. Check the amount identity before rounding.
@@ -95,7 +98,9 @@ The examples use different SKU formats (`Actions Linux` and `actions_linux`). Pr
 
 **Documented** — Ordinary authenticated user requests generally share 5,000 requests/hour. Monitor rate and retry headers. Neither user endpoint lists pagination parameters. Check for a next-page Link. Use conditional GET when validators are present. Authenticated 304 responses spare primary quota.
 
-**Unverified** — Proposed minimum assuming one complete report page and sufficient detail: two cold reads (identity and report), one per uncached month, zero per local day or repository selection. Summary adds one optional validation read. Cache in memory per host, account and period for 15 minutes this month or 24 hours for closed months. Allow manual refresh and mark stale results. These intervals are recommendations. ETag support and actual pagination remain untested.
+**Verified** — Both endpoints sent ETags and private 60-second cache directives with no next-page Link. Revalidating an unchanged previous-month report with `If-None-Match` returned 304. Large-report pagination remains **Unverified**.
+
+**Derived** — With one complete page, the minimum is two cold reads (identity and report), one per uncached month, zero per local day or repository selection. Summary adds one optional validation read. Cache in memory per host, account and period for 15 minutes this month or 24 hours for closed months. Allow manual refresh and mark stale results. These intervals are recommendations.
 
 ## Known Limitations
 
