@@ -31,7 +31,7 @@ go test ./...
 go build && gh extension install .   # try it locally
 ```
 
-CI (`test` job) runs `go vet`, `go build` and `go test`. Keep it passing.
+CI (`test` job) runs `go vet`, `go build` and `go test`. The `govulncheck` workflow checks reachable code for known vulnerabilities. Keep both passing.
 
 ## Rules
 
