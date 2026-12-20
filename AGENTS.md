@@ -38,3 +38,7 @@ CI (`test` job) runs `go vet`, `go build` and `go test`. Keep it passing.
   - Default workflow permissions are read-only; grant the minimum `permissions` per workflow or job.
   - Pass untrusted values such as PR titles through `env`, never `${{ }}` inside `run`.
 - Do not change repository settings or rulesets.
+
+## Pull request preparation
+
+Use the [PR skill](.agents/skills/pr/SKILL.md) before publishing. At 1,001 changed lines or more, discuss a native stack with the user before proceeding.
