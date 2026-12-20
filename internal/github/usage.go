@@ -22,9 +22,12 @@ const (
 	// maxPageSize bounds one response body.
 	maxPageSize = 32 << 20
 	// currentTTL and closedTTL are how long a snapshot is reused without a
-	// request for the current month and for closed months.
+	// request when the month was current or already closed at fetch time.
+	// partialTTL applies to a snapshot with gaps, so a partial report is
+	// retried soon whatever its month.
 	currentTTL = 15 * time.Minute
 	closedTTL  = 24 * time.Hour
+	partialTTL = time.Minute
 )
 
 // Gap codes recorded in usage.Source when part of a month could not be read.
@@ -87,16 +90,18 @@ func (e *entry) snapshot(p usage.Period) *Snapshot {
 
 // Usage returns the authenticated user's monthly report for p.
 //
-// A snapshot younger than its freshness window (15 minutes for the current
-// month, 24 hours for closed months) is reused without a request unless
-// refresh is set. Otherwise the report is revalidated with the stored ETags,
+// A snapshot younger than its freshness window is reused without a request
+// unless refresh is set. The window is 15 minutes when the month was still
+// current at fetch time, 24 hours when it had already closed, and one minute
+// for a partial snapshot. Otherwise the report is revalidated with the stored ETags,
 // and an HTTP 304 reuses the same rows. If the read fails and an earlier
 // snapshot exists for the same host, account and month, Usage returns it
 // marked Stale with the failure in Err. Without one, it returns the error;
 // a failed month is never reported as empty.
 //
 // A failure after the first page returns the rows read so far with a gap, so
-// the report is partial.
+// the report is partial. If ctx ends during a read, Usage returns ctx.Err(),
+// caches nothing and does not fall back to a stale snapshot.
 func (c *Client) Usage(ctx context.Context, p usage.Period, refresh bool) (*Snapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -107,11 +112,14 @@ func (c *Client) Usage(ctx context.Context, p usage.Period, refresh bool) (*Snap
 	key := cacheKey{host: acct.Host, id: acct.ID, period: p}
 	prev := c.cache[key]
 	now := c.now()
-	if prev != nil && !refresh && now.Sub(prev.fetchedAt) < ttl(p, now) {
+	if prev != nil && !refresh && now.Sub(prev.fetchedAt) < prev.ttl(p) {
 		return prev.snapshot(p), nil
 	}
 	e, err := c.fetch(ctx, acct, p, prev)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		if prev != nil {
 			s := prev.snapshot(p)
 			s.Stale, s.Err = true, err
@@ -124,11 +132,18 @@ func (c *Client) Usage(ctx context.Context, p usage.Period, refresh bool) (*Snap
 	return e.snapshot(p), nil
 }
 
-func ttl(p usage.Period, now time.Time) time.Duration {
-	if usage.PeriodOf(now) == p {
+// ttl is the freshness window of e as a snapshot of p. It depends on when e
+// was fetched, not on the current time, so a month read while it was still
+// current keeps the short window after the month ends.
+func (e *entry) ttl(p usage.Period) time.Duration {
+	switch {
+	case len(e.source.Gaps) > 0:
+		return partialTTL
+	case usage.PeriodOf(e.fetchedAt.UTC()) == p:
 		return currentTTL
+	default:
+		return closedTTL
 	}
-	return closedTTL
 }
 
 func (c *Client) fetch(ctx context.Context, acct Account, p usage.Period, prev *entry) (*entry, error) {
@@ -146,6 +161,11 @@ func (c *Client) fetch(ctx context.Context, acct Account, p usage.Period, prev *
 		}
 		pg, reqURL, err := c.readPage(ctx, next, cached)
 		if err != nil {
+			// A canceled read is not a partial report. Returning the
+			// context error keeps the rows read so far out of the cache.
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			if i == 0 {
 				return nil, err
 			}
