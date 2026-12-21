@@ -42,13 +42,22 @@ func newHandler(cfg Config, port int) (*handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := strconv.Itoa(port)
 	h := &handler{
 		cfg:      cfg,
 		mux:      http.NewServeMux(),
-		hosts:    map[string]bool{loopback + ":" + p: true, "localhost:" + p: true},
-		origins:  map[string]bool{"http://" + loopback + ":" + p: true, "http://localhost:" + p: true},
+		hosts:    map[string]bool{},
+		origins:  map[string]bool{},
 		catalogs: catalogs,
+	}
+	for _, name := range []string{loopback, "localhost"} {
+		addr := name + ":" + strconv.Itoa(port)
+		h.hosts[addr] = true
+		h.origins["http://"+addr] = true
+		if port == 80 {
+			// Browsers omit the default HTTP port from Host and Origin.
+			h.hosts[name] = true
+			h.origins["http://"+name] = true
+		}
 	}
 	index, err := fs.ReadFile(static, "index.html")
 	if err != nil {

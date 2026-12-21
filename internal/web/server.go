@@ -152,6 +152,17 @@ func (s *Server) Port() int { return s.port }
 // Done is closed when the server has stopped serving.
 func (s *Server) Done() <-chan struct{} { return s.done }
 
+// Err returns the error that stopped the server, or nil after Shutdown. It
+// is meaningful once Done is closed.
+func (s *Server) Err() error {
+	select {
+	case <-s.done:
+		return s.err
+	default:
+		return nil
+	}
+}
+
 // Shutdown stops accepting connections, cancels reads in progress, waits for
 // requests to finish and releases the port. If ctx ends first, the remaining
 // connections are closed.
@@ -210,6 +221,28 @@ func (d *Dashboard) Start() (string, error) {
 	}
 	d.srv = srv
 	return srv.URL(), nil
+}
+
+// Done is closed when a started server stops serving on its own, for
+// example because its listener failed. It is nil, and so never ready, until
+// Start succeeds. Err then says why.
+func (d *Dashboard) Done() <-chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.srv == nil {
+		return nil
+	}
+	return d.srv.Done()
+}
+
+// Err returns the error that stopped a started server, or nil.
+func (d *Dashboard) Err() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.srv == nil {
+		return nil
+	}
+	return d.srv.Err()
 }
 
 // Running reports whether the server has been started and not shut down.

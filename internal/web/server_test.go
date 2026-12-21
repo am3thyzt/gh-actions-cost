@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strconv"
 	"strings"
@@ -486,5 +487,96 @@ func TestDashboardCloseWithoutStart(t *testing.T) {
 	d := NewDashboard(testConfig(newLoader(t)), 0)
 	if err := d.Close(context.Background()); err != nil {
 		t.Errorf("Close = %v", err)
+	}
+}
+
+// On port 80 browsers omit the default port from Host and Origin.
+func TestDefaultHTTPPortAcceptsHostsWithoutAPort(t *testing.T) {
+	h, err := newHandler(testConfig(newLoader(t)), 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve := func(host string, header map[string]string) int {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/bootstrap", nil)
+		req.Host = host
+		for k, v := range header {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, host := range []string{"127.0.0.1", "localhost", "127.0.0.1:80", "localhost:80"} {
+		if code := serve(host, nil); code != http.StatusOK {
+			t.Errorf("Host %q = %d", host, code)
+		}
+	}
+	for _, origin := range []string{"http://127.0.0.1", "http://localhost", "http://127.0.0.1:80"} {
+		if code := serve("127.0.0.1", map[string]string{"Origin": origin, "Sec-Fetch-Site": "same-origin"}); code != http.StatusOK {
+			t.Errorf("Origin %q = %d", origin, code)
+		}
+	}
+	for _, host := range []string{"attacker.example", "127.0.0.1:8080"} {
+		if code := serve(host, nil); code != http.StatusMisdirectedRequest {
+			t.Errorf("Host %q = %d, want 421", host, code)
+		}
+	}
+	if code := serve("127.0.0.1", map[string]string{"Origin": "http://attacker.example"}); code != http.StatusForbidden {
+		t.Errorf("foreign origin = %d", code)
+	}
+
+	// Other ports still need the port.
+	other, err := newHandler(testConfig(newLoader(t)), 8080)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/bootstrap", nil)
+	req.Host = "127.0.0.1"
+	rec := httptest.NewRecorder()
+	other.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMisdirectedRequest {
+		t.Errorf("port-less Host on 8080 = %d", rec.Code)
+	}
+}
+
+// failingListener accepts nothing and fails at once, like a listener whose
+// socket broke.
+type failingListener struct{ net.Listener }
+
+func (failingListener) Accept() (net.Conn, error) { return nil, errors.New("listener broke") }
+
+func TestServerReportsItsOwnFailure(t *testing.T) {
+	ln, err := Listen(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	s, err := Serve(testConfig(newLoader(t)), failingListener{ln})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-s.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server did not stop")
+	}
+	if err := s.Err(); err == nil || !strings.Contains(err.Error(), "listener broke") {
+		t.Errorf("Err = %v", err)
+	}
+}
+
+func TestDashboardDoneBeforeAndAfterStart(t *testing.T) {
+	d := NewDashboard(testConfig(newLoader(t)), 0)
+	defer d.Close(context.Background())
+	if d.Done() != nil || d.Err() != nil {
+		t.Error("an unstarted dashboard has a Done channel or an error")
+	}
+	if _, err := d.Start(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-d.Done():
+		t.Fatalf("Done is closed while serving: %v", d.Err())
+	default:
 	}
 }
