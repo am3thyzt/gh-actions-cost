@@ -2,8 +2,8 @@
 // gh-actions-cost.
 //
 // Settings live in gh-actions-cost/config.json under os.UserConfigDir(),
-// separate from GitHub CLI settings and from GitHub budgets. The language is
-// global. A budget belongs to one host and numeric GitHub user ID, so
+// separate from GitHub CLI settings and from GitHub budgets. The language and
+// the dashboard port and browser choice are global. A budget belongs to one host and numeric GitHub user ID, so
 // switching accounts never reuses another account's target. Only explicit
 // configuration changes write the file. Credentials and usage reports are
 // never stored.
@@ -51,6 +51,8 @@ func (a Account) keys() (host, id string, err error) {
 // Settings holds saved values. The zero value has no saved settings.
 type Settings struct {
 	lang    string
+	port    *int                                // nil when not saved
+	noOpen  *bool                               // nil when not saved
 	budgets map[string]map[string]usage.Decimal // host → user ID → USD
 }
 
@@ -58,6 +60,8 @@ type Settings struct {
 type fileFormat struct {
 	Version int                          `json:"version"`
 	Lang    string                       `json:"lang,omitempty"`
+	Port    *int                         `json:"port,omitempty"`
+	NoOpen  *bool                        `json:"noOpen,omitempty"`
 	Budgets map[string]map[string]string `json:"budgets,omitempty"`
 }
 
@@ -79,6 +83,48 @@ func (s *Settings) SetLang(lang string) error {
 // UnsetLang removes the saved language.
 func (s *Settings) UnsetLang() {
 	s.lang = ""
+}
+
+// Port returns the saved dashboard port and whether one is saved. Zero lets
+// the OS choose a free port.
+func (s *Settings) Port() (int, bool) {
+	if s.port == nil {
+		return 0, false
+	}
+	return *s.port, true
+}
+
+// SetPort saves the dashboard port after validating it.
+func (s *Settings) SetPort(port int) error {
+	if err := checkPort(port); err != nil {
+		return err
+	}
+	s.port = &port
+	return nil
+}
+
+// UnsetPort removes the saved dashboard port.
+func (s *Settings) UnsetPort() {
+	s.port = nil
+}
+
+// NoOpen returns the saved choice not to open a browser when the dashboard
+// starts, and whether one is saved.
+func (s *Settings) NoOpen() (bool, bool) {
+	if s.noOpen == nil {
+		return false, false
+	}
+	return *s.noOpen, true
+}
+
+// SetNoOpen saves whether the dashboard skips opening a browser.
+func (s *Settings) SetNoOpen(noOpen bool) {
+	s.noOpen = &noOpen
+}
+
+// UnsetNoOpen removes the saved browser choice.
+func (s *Settings) UnsetNoOpen() {
+	s.noOpen = nil
 }
 
 // Budget returns the account's saved budget and whether one is saved.
@@ -130,7 +176,7 @@ func (s *Settings) HasBudgets() bool {
 }
 
 func (s *Settings) marshal() ([]byte, error) {
-	f := fileFormat{Version: Version, Lang: s.lang}
+	f := fileFormat{Version: Version, Lang: s.lang, Port: clonePtr(s.port), NoOpen: clonePtr(s.noOpen)}
 	if len(s.budgets) > 0 {
 		f.Budgets = map[string]map[string]string{}
 		for host, ids := range s.budgets {
@@ -148,7 +194,7 @@ func (s *Settings) marshal() ([]byte, error) {
 }
 
 func (s *Settings) clone() *Settings {
-	c := &Settings{lang: s.lang}
+	c := &Settings{lang: s.lang, port: clonePtr(s.port), noOpen: clonePtr(s.noOpen)}
 	if s.budgets != nil {
 		c.budgets = map[string]map[string]usage.Decimal{}
 		for host, ids := range s.budgets {
@@ -159,7 +205,7 @@ func (s *Settings) clone() *Settings {
 }
 
 func (s *Settings) equal(o *Settings) bool {
-	if s.lang != o.lang || len(s.budgets) != len(o.budgets) {
+	if s.lang != o.lang || !equalPtr(s.port, o.port) || !equalPtr(s.noOpen, o.noOpen) || len(s.budgets) != len(o.budgets) {
 		return false
 	}
 	for host, ids := range s.budgets {
@@ -169,6 +215,21 @@ func (s *Settings) equal(o *Settings) bool {
 		}
 	}
 	return true
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func equalPtr[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // InvalidError reports a settings file that cannot be used. The file is left
@@ -202,6 +263,14 @@ func parse(b []byte) (*Settings, error) {
 		if err := s.SetLang(f.Lang); err != nil {
 			return nil, err
 		}
+	}
+	if f.Port != nil {
+		if err := s.SetPort(*f.Port); err != nil {
+			return nil, err
+		}
+	}
+	if f.NoOpen != nil {
+		s.SetNoOpen(*f.NoOpen)
 	}
 	for host, ids := range f.Budgets {
 		if host == "" || host != strings.ToLower(strings.TrimSpace(host)) {

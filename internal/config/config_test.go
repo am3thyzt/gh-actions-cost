@@ -349,3 +349,123 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+func TestParsePort(t *testing.T) {
+	for in, want := range map[string]int{"0": 0, "1": 1, "8080": 8080, "65535": 65535} {
+		if got, err := ParsePort(in); err != nil || got != want {
+			t.Errorf("ParsePort(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", " ", "-1", "+1", "65536", "99999", "100000", "080", "00", "1.0", "1e3", "0x50", "８０", "80 "} {
+		if _, err := ParsePort(in); err == nil {
+			t.Errorf("ParsePort(%q) succeeded, want error", in)
+		}
+	}
+}
+
+func TestParseBool(t *testing.T) {
+	for in, want := range map[string]bool{"true": true, "false": false} {
+		if got, err := ParseBool(in); err != nil || got != want {
+			t.Errorf("ParseBool(%q) = %v, %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"", "TRUE", "1", "yes", "on", "t"} {
+		if _, err := ParseBool(in); err == nil {
+			t.Errorf("ParseBool(%q) succeeded, want error", in)
+		}
+	}
+}
+
+func TestDashboardSettingsRoundTrip(t *testing.T) {
+	st := newStore(t)
+	must(t, st.Update(func(s *Settings) error {
+		s.SetNoOpen(true)
+		return s.SetPort(9876)
+	}))
+	s, err := st.Load()
+	must(t, err)
+	if port, ok := s.Port(); !ok || port != 9876 {
+		t.Errorf("Port = %d, %v", port, ok)
+	}
+	if noOpen, ok := s.NoOpen(); !ok || !noOpen {
+		t.Errorf("NoOpen = %v, %v", noOpen, ok)
+	}
+	b, err := os.ReadFile(st.Path)
+	must(t, err)
+	for _, want := range []string{`"port": 9876`, `"noOpen": true`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("file lacks %s:\n%s", want, b)
+		}
+	}
+
+	// Zero and false are saved values, distinct from unset ones.
+	must(t, st.Update(func(s *Settings) error {
+		s.SetNoOpen(false)
+		return s.SetPort(0)
+	}))
+	s, err = st.Load()
+	must(t, err)
+	if port, ok := s.Port(); !ok || port != 0 {
+		t.Errorf("zero Port = %d, %v", port, ok)
+	}
+	if noOpen, ok := s.NoOpen(); !ok || noOpen {
+		t.Errorf("false NoOpen = %v, %v", noOpen, ok)
+	}
+
+	must(t, st.Update(func(s *Settings) error {
+		s.UnsetPort()
+		s.UnsetNoOpen()
+		return nil
+	}))
+	s, err = st.Load()
+	must(t, err)
+	if _, ok := s.Port(); ok {
+		t.Error("port still saved after unset")
+	}
+	if _, ok := s.NoOpen(); ok {
+		t.Error("no-open still saved after unset")
+	}
+}
+
+func TestDashboardSettingsNoChangeWritesNothing(t *testing.T) {
+	st := newStore(t)
+	must(t, st.Update(func(s *Settings) error {
+		s.UnsetPort()
+		s.UnsetNoOpen()
+		return nil
+	}))
+	if _, err := os.Stat(st.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("no-op update created a file: %v", err)
+	}
+	var s Settings
+	if err := s.SetPort(65536); err == nil {
+		t.Error("SetPort(65536) succeeded")
+	}
+	if err := s.SetPort(-1); err == nil {
+		t.Error("SetPort(-1) succeeded")
+	}
+	if _, ok := s.Port(); ok {
+		t.Error("an invalid port was saved")
+	}
+}
+
+func TestInvalidDashboardSettings(t *testing.T) {
+	for name, content := range map[string]string{
+		"port too high":   `{"version":1,"port":65536}`,
+		"negative port":   `{"version":1,"port":-1}`,
+		"string port":     `{"version":1,"port":"8080"}`,
+		"fraction port":   `{"version":1,"port":80.5}`,
+		"string no-open":  `{"version":1,"noOpen":"true"}`,
+		"numeric no-open": `{"version":1,"noOpen":1}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newStore(t)
+			must(t, os.MkdirAll(filepath.Dir(st.Path), 0o700))
+			must(t, os.WriteFile(st.Path, []byte(content), 0o600))
+			var inv *InvalidError
+			if _, err := st.Load(); !errors.As(err, &inv) {
+				t.Fatalf("Load error = %v, want *InvalidError", err)
+			}
+		})
+	}
+}
