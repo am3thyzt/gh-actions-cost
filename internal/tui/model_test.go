@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -240,16 +239,10 @@ func TestBillingAndDashboardKeys(t *testing.T) {
 	if cmd == nil || opened != 0 {
 		t.Fatalf("b: cmd = %v, opened before release = %d", cmd != nil, opened)
 	}
-	if got := fmt.Sprintf("%T", cmd()); got != "tea.execMsg" {
-		t.Fatalf("b produced %s, want an exec command", got)
-	}
-	m.Update(actionMsg{notice: m.cat.T("notice.billing")})
-	if m.notice != "Opened GitHub Billing" {
+	// TestBillingRunsWithTheTerminalReleased runs it in a real program.
+	m.Update(m.billingDone(nil))
+	if m.notice != "Opened GitHub Billing" || m.noticeErr {
 		t.Errorf("b: notice = %q", m.notice)
-	}
-	m.Update(actionMsg{notice: m.cat.T("notice.billing"), err: errors.New("no browser\x1b[2J")})
-	if !m.noticeErr || strings.Contains(m.notice, "\x1b[2J") {
-		t.Errorf("failed b: notice = %q", m.notice)
 	}
 
 	// Without the dashboard (#12), o says so.
@@ -385,4 +378,25 @@ func (s *syncBuffer) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.Write(p)
+}
+
+// A failed launch says so in both languages, never with the success text,
+// and escapes the error.
+func TestBillingFailureNotice(t *testing.T) {
+	for _, c := range []struct{ lang, failed, success string }{
+		{"en", "Could not open GitHub Billing: ", "Opened GitHub Billing"},
+		{"ja", "GitHub の請求ページを開けませんでした: ", "GitHub の請求ページを開きました"},
+	} {
+		m, _ := newTestModel(t, c.lang, 80, 24)
+		m.Update(m.billingDone(errors.New("no browser\x1b[2J\nsecond line")))
+		if !m.noticeErr || !strings.HasPrefix(m.notice, c.failed) || strings.Contains(m.notice, c.success) {
+			t.Errorf("%s: notice = %q", c.lang, m.notice)
+		}
+		if strings.ContainsAny(m.notice, "\x1b\n") || !strings.Contains(m.notice, `no browser\x1b[2J`) {
+			t.Errorf("%s: error not escaped: %q", c.lang, m.notice)
+		}
+		if s := screen(m); !strings.Contains(s, "!! "+strings.TrimSuffix(c.failed, ": ")) {
+			t.Errorf("%s: failure not shown:\n%s", c.lang, s)
+		}
+	}
 }

@@ -131,13 +131,15 @@ func (m *Model) statusLine(w int) string {
 	}
 	line := " " + strings.Join(parts, " · ")
 	if m.notice != "" {
+		// The result of the last action comes first, so it stays visible on
+		// narrow terminals.
 		n := m.notice
 		if m.noticeErr {
 			n = errText("!! " + n)
 		} else {
 			n = accent(n)
 		}
-		line += "   " + n
+		line = " " + n + "   " + strings.TrimPrefix(line, " ")
 	}
 	return line
 }

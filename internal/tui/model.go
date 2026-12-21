@@ -363,10 +363,7 @@ func (m *Model) key(k string) tea.Cmd {
 		if m.cfg.OpenBilling == nil {
 			return nil
 		}
-		notice := m.cat.T("notice.billing")
-		return tea.Exec(&released{run: m.cfg.OpenBilling}, func(err error) tea.Msg {
-			return actionMsg{notice: notice, err: err}
-		})
+		return tea.Exec(&released{run: m.cfg.OpenBilling}, m.billingDone)
 	case "o":
 		if m.cfg.OpenDashboard == nil {
 			m.notice = m.cat.T("notice.web_unavailable")
@@ -382,6 +379,14 @@ func (m *Model) key(k string) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// billingDone reports the result of opening GitHub Billing.
+func (m *Model) billingDone(err error) tea.Msg {
+	if err != nil {
+		return actionMsg{notice: m.cat.T("notice.billing_failed"), err: err}
+	}
+	return actionMsg{notice: m.cat.T("notice.billing")}
 }
 
 func (m *Model) switchTab(delta int) {
