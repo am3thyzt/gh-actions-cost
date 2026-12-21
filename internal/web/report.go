@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/am3thyzt/gh-actions-cost/internal/github"
 	"github.com/am3thyzt/gh-actions-cost/internal/output"
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 )
@@ -207,25 +206,22 @@ func format(m usage.Measure, f func(usage.Decimal) string) *string {
 	return &s
 }
 
-// classify turns a read failure into a stable code and the first line of its
-// message. GitHub client errors never contain credentials or response
-// bodies.
+// LoadError carries a stable dashboard code and a display-safe message.
+// The caller maps provider errors for both failed reads and stale snapshots.
+type LoadError struct {
+	Code    string
+	Message string
+}
+
+func (e *LoadError) Error() string { return e.Message }
+
 func classify(err error) apiError {
 	code := "read_failed"
-	var auth *github.AuthError
-	var access *github.AccessError
+	var load *LoadError
 	switch {
-	case errors.As(err, &auth):
-		code = "auth"
-	case errors.As(err, &access):
-		switch {
-		case access.RateLimited:
-			code = "rate_limited"
-		case access.MissingScope != "":
-			code = "missing_scope"
-		default:
-			code = "access"
-		}
+	case errors.As(err, &load):
+		code = load.Code
+		err = load
 	case errors.Is(err, context.DeadlineExceeded):
 		code = "timeout"
 	}
