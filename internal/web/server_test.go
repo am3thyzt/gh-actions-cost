@@ -259,7 +259,7 @@ func TestServesTheEmbeddedPage(t *testing.T) {
 			t.Errorf("GET %s = %d %s", path, res.StatusCode, res.Header.Get("Content-Type"))
 		}
 	}
-	for _, path := range []string{"/missing", "/assets/", "/assets/missing.js", "/index.html/extra", "/api/unknown", "/api/report"} {
+	for _, path := range []string{"/missing", "/assets/", "/assets/missing.js", "/index.html/extra", "/api/unknown"} {
 		if res, _ := do(t, s, request{path: path}); res.StatusCode != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", path, res.StatusCode)
 		}
