@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,12 +54,12 @@ func checkPanels(t *testing.T, name, s string) {
 			c := col
 			col += runeWidth(r)
 			switch r {
-			case '╭':
+			case '╭', '┏':
 				if open[c] {
 					t.Errorf("%s: line %d column %d opens a panel inside another:\n%s", name, i, c, s)
 				}
 				open[c] = true
-			case '╰':
+			case '╰', '┗':
 				if !open[c] {
 					t.Errorf("%s: line %d column %d closes a panel that was not opened:\n%s", name, i, c, s)
 				}
@@ -103,6 +104,13 @@ func TestLayoutMatrix(t *testing.T) {
 						t.Errorf("%s: lacks %q:\n%s", name, want, s)
 					}
 				}
+				// › promises details on Enter, so only lists that open
+				// details show it.
+				if opens := keys[0] == "2" || keys[0] == "3"; keys[0] != "?" && (!opens || detailKeys(keys)) {
+					if strings.Contains(s, "›") {
+						t.Errorf("%s: shows › where Enter opens nothing:\n%s", name, s)
+					}
+				}
 			}
 		}
 	}
@@ -111,19 +119,28 @@ func TestLayoutMatrix(t *testing.T) {
 // essentials lists text that must stay visible on the screen reached by
 // keys, whatever the size.
 func essentials(keys []string, cat *i18n.Catalog) []string {
-	switch last := keys[len(keys)-1]; {
+	switch {
 	case keys[0] == "?":
 		return []string{cat.T("help.title")}
-	case last == "enter" || (len(keys) > 2 && keys[len(keys)-2] == "enter"):
-		return []string{"›"}
+	case detailKeys(keys) && slices.Contains(keys, "3"):
+		return []string{"•"} // the selected day of a repository's trend
+	case detailKeys(keys):
+		return []string{cat.T("column.repository")}
 	case strings.Contains(strings.Join(keys, " "), "m"):
 		return []string{"$5.28"} // the net total, also in the minutes view
 	case keys[0] == "1":
 		return []string{"860", "$5.28"}
+	case keys[0] == "4" && slices.Contains(keys, "end"):
+		return []string{"$6.00", "$0.72", "$5.28"} // the breakdown may scroll past the runners
 	case keys[0] == "4":
-		return []string{"$6.00", "$0.72", "$5.28", "›"}
+		return []string{"$6.00", "$0.72", "$5.28", cat.T("category.runner")}
 	}
 	return []string{"›"}
+}
+
+// detailKeys reports whether keys open a detail.
+func detailKeys(keys []string) bool {
+	return slices.Contains(keys, "enter")
 }
 
 // Narrow terminals keep every amount of the Costs breakdown whole.
@@ -140,7 +157,7 @@ func TestCostsKeepAmountsWhenNarrow(t *testing.T) {
 				line = l
 			}
 		}
-		if !strings.HasSuffix(strings.TrimRight(strings.TrimSuffix(strings.TrimRight(line, "|"), "│"), " "), "$5.28") {
+		if !strings.HasSuffix(strings.TrimRight(strings.TrimRight(line, "|│┃"), " "), "$5.28") {
 			t.Errorf("%s: the runner row lost its net cost: %q\n%s", lang, line, s)
 		}
 		if strings.Contains(line, "…") {
@@ -232,14 +249,18 @@ func TestChartBesideListWhenWideAndShort(t *testing.T) {
 			s := screen(m)
 			var beside bool
 			for _, l := range strings.Split(s, "\n") {
-				if strings.Contains(l, "Jun 10") && strings.Contains(l, "││") {
+				if strings.Contains(l, "Jun 10") && (strings.Contains(l, "││") || strings.Contains(l, "┃┃")) {
 					beside = true
 				}
 			}
 			if beside != c.beside {
 				t.Errorf("%dx%d %v: beside = %t, want %t:\n%s", c.w, c.h, keys, beside, c.beside, s)
 			}
-			if !strings.Contains(s, "›Jun 10") {
+			mark := "›" // Enter opens the day
+			if keys[0] == "3" {
+				mark = "•" // the day of a trend only moves the chart marker
+			}
+			if !strings.Contains(s, mark+"Jun 10") {
 				t.Errorf("%dx%d %v: the selected day is not visible:\n%s", c.w, c.h, keys, s)
 			}
 		}
@@ -278,10 +299,10 @@ func TestTablesStayCompactOnWideTerminals(t *testing.T) {
 	lines := strings.Split(s, "\n")
 	top, bottom := -1, -1
 	for i, l := range lines {
-		if strings.HasPrefix(l, "╭") && top < 0 {
+		if strings.HasPrefix(l, "┏") && top < 0 { // the focused list
 			top = i
 		}
-		if strings.HasPrefix(l, "╰") && bottom < 0 {
+		if strings.HasPrefix(l, "┗") && bottom < 0 {
 			bottom = i
 		}
 	}
@@ -303,18 +324,35 @@ func TestResizeSequence(t *testing.T) {
 			m, _ := newTestModel(t, lang, seq[0][0], seq[0][1])
 			press(m, keys...)
 			first := m.render()
-			day, repo, sku, detail := m.selectedDay(), m.repos.cursor, m.skus.cursor, m.detailRows.cursor
+			day, repo, detail := m.selectedDay(), m.repos.cursor, m.detailRows.cursor
 			for _, size := range seq[1:] {
 				m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				name := fmt.Sprintf("%s %v at %v", lang, keys, size)
 				out := m.render()
 				checkCells(t, name, out, size[0], size[1])
 				checkPanels(t, name, stripStyles(out))
-				if m.selectedDay() != day || m.repos.cursor != repo || m.skus.cursor != sku || m.detailRows.cursor != detail {
+				if m.selectedDay() != day || m.repos.cursor != repo || m.detailRows.cursor != detail {
 					t.Errorf("%s: the selection changed", name)
 				}
-				if keys[0] != "?" && keys[0] != "1" && !strings.Contains(stripStyles(out), "›") {
-					t.Errorf("%s: the selected row is not visible:\n%s", name, stripStyles(out))
+				s := stripStyles(out)
+				switch f := m.focused(); {
+				case f == panelDays || f == panelRepos:
+					if !strings.Contains(s, "›") {
+						t.Errorf("%s: the selected row is not visible:\n%s", name, s)
+					}
+				case f == panelRepoDays:
+					if !strings.Contains(s, "•") {
+						t.Errorf("%s: the selected day is not visible:\n%s", name, s)
+					}
+				case f.scrolls():
+					// A clipped list shows which rows are visible.
+					want := m.rangeLabel(m.skus.offset, m.costPageRows(), m.skuLen())
+					if f == panelDayRepos {
+						want = m.rangeLabel(m.detailRows.offset, m.detailPageRows(), m.detailLen())
+					}
+					if want == "" || !strings.Contains(s, want) {
+						t.Errorf("%s: the scroll position %q is not shown:\n%s", name, want, s)
+					}
 				}
 			}
 			if got := m.render(); got != first {
@@ -499,9 +537,9 @@ func TestLayoutMatrixWithUnusualData(t *testing.T) {
 	}
 }
 
-// Costs keeps the breakdown, its selected row and the net cost at every
+// Costs keeps the breakdown, its first row and the net cost at every
 // supported height, with or without a warning line, and offers scrolling
-// only while the breakdown is shown.
+// while the breakdown is clipped.
 func TestCostsBreakdownAtShortHeights(t *testing.T) {
 	warned := sampleSource(t)
 	warned.Gaps = []usage.Gap{{Code: "page_failed"}}
@@ -526,8 +564,11 @@ func TestCostsBreakdownAtShortHeights(t *testing.T) {
 					checkCells(t, name, out, size[0], size[1])
 					s := stripStyles(out)
 					checkPanels(t, name, s)
-					if !strings.Contains(s, cat.T("costs.breakdown")) || !strings.Contains(s, "›"+cat.T("category.runner")) {
-						t.Errorf("%s: the breakdown or its selected row is missing:\n%s", name, s)
+					if !strings.Contains(s, cat.T("costs.breakdown")) || !strings.Contains(s, " "+cat.T("category.runner")) {
+						t.Errorf("%s: the breakdown or its first row is missing:\n%s", name, s)
+					}
+					if strings.Contains(s, "›") || strings.Contains(s, "•") {
+						t.Errorf("%s: the breakdown rows open nothing, yet one is marked:\n%s", name, s)
 					}
 					if !strings.Contains(s, "$5.28") {
 						t.Errorf("%s: the net cost is missing:\n%s", name, s)

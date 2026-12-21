@@ -95,6 +95,18 @@ func (l *list) center(n, h int) {
 	l.show(n, h)
 }
 
+// scroll moves the first visible row by delta within n rows shown in a
+// window of h rows. It is for lists without a selection.
+func (l *list) scroll(delta, n, h int) {
+	l.offset += delta
+	l.clampScroll(n, h)
+}
+
+// clampScroll keeps a window of h rows within n rows.
+func (l *list) clampScroll(n, h int) {
+	l.offset = clamp(l.offset, 0, max(0, n-max(1, h)))
+}
+
 // show keeps the cursor within n rows and visible in a window of h rows.
 func (l *list) show(n, h int) {
 	l.cursor = clamp(l.cursor, 0, n-1)
@@ -138,11 +150,17 @@ type Model struct {
 
 	days  list
 	repos list
-	skus  list
+	skus  list // the Costs breakdown, which scrolls without a selection
 	// detail is open in the Daily or Repositories view.
 	detail     detail
 	detailRepo string // repository name of a repository detail
+	// detailRows is the selected day of a repository detail, or the
+	// scroll position of a day detail.
 	detailRows list
+
+	// focus is the panel last chosen with Tab in each view. A view whose
+	// choice is not available focuses its first interactive panel.
+	focus [screenCount]panel
 
 	help       bool
 	helpOffset int    // first visible help line when the help scrolls
@@ -273,11 +291,55 @@ func (m *Model) loaded(msg loadedMsg) {
 	}
 	d := msg.data
 	first := st.data == nil
+	var keep selection
+	if msg.period == m.period && !first {
+		keep = m.selection()
+	}
 	st.data, st.err = &d, nil
-	if msg.period == m.period && first {
-		m.resetSelection()
+	if msg.period == m.period {
+		if first {
+			m.resetSelection()
+		} else {
+			m.restoreSelection(keep)
+		}
 	}
 	m.keepVisible()
+}
+
+// selection is what the user selected, by identity rather than by row, so
+// that a refresh that reorders rows keeps it.
+type selection struct {
+	day  int    // index into Report.Days, or -1
+	repo string // name of the selected repository
+	ok   bool   // a repository was selected
+}
+
+func (m *Model) selection() selection {
+	s := selection{day: m.selectedDay()}
+	if rows := m.repoRows(); len(rows) > 0 {
+		s.repo, s.ok = rows[clamp(m.repos.cursor, 0, len(rows)-1)].Name, true
+	}
+	return s
+}
+
+// restoreSelection selects s again after the report changed. A day or
+// repository that is gone keeps the row number, clamped to the new rows,
+// and an open repository detail that is gone closes.
+func (m *Model) restoreSelection(s selection) {
+	if r := m.report(); r != nil && s.day >= 0 && s.day < len(r.Days) {
+		m.days.cursor = m.dayRowOf(r, s.day)
+	}
+	if s.ok {
+		for i, rp := range m.repoRows() {
+			if rp.Name == s.repo {
+				m.repos.cursor = i
+				break
+			}
+		}
+	}
+	if m.detail == detailRepo && m.detailRepository() == nil {
+		m.closeDetail()
+	}
 }
 
 // resetSelection selects today in the current month, or the last day of a
@@ -324,6 +386,10 @@ func (m *Model) key(k string) tea.Cmd {
 			m.helpOffset--
 		case "down", "j":
 			m.helpOffset++
+		case "ctrl+u":
+			m.helpOffset -= halfPage(boxLines(m.height - 4))
+		case "ctrl+d":
+			m.helpOffset += halfPage(boxLines(m.height - 4))
 		case "pgup":
 			m.helpOffset -= boxLines(m.height - 4)
 		case "pgdown", "space":
@@ -343,25 +409,33 @@ func (m *Model) key(k string) tea.Cmd {
 		return tea.Quit
 	case "?":
 		m.help, m.helpOffset = true, 0
-	case "right", "l", "tab":
+	case "right", "l":
 		m.switchTab(1)
-	case "left", "h", "shift+tab":
+	case "left", "h":
 		m.switchTab(-1)
 	case "1", "2", "3", "4":
 		m.closeDetail()
 		m.tab = tab(k[0] - '1')
+	case "tab":
+		m.cycleFocus(1)
+	case "shift+tab":
+		m.cycleFocus(-1)
 	case "up", "k":
-		m.moveRow(-1)
+		m.moveFocused(-1)
 	case "down", "j":
-		m.moveRow(1)
+		m.moveFocused(1)
+	case "ctrl+u":
+		m.moveFocused(-halfPage(m.pageRows()))
+	case "ctrl+d":
+		m.moveFocused(halfPage(m.pageRows()))
 	case "pgup":
-		m.moveRow(-m.pageRows())
+		m.moveFocused(-m.pageRows())
 	case "pgdown", "space":
-		m.moveRow(m.pageRows())
+		m.moveFocused(m.pageRows())
 	case "home":
-		m.moveRow(-1 << 20)
+		m.moveFocused(-1 << 20)
 	case "end":
-		m.moveRow(1 << 20)
+		m.moveFocused(1 << 20)
 	case "enter":
 		m.openDetail()
 	case "esc", "backspace":
@@ -467,49 +541,29 @@ func (m *Model) switchMonth(delta int) tea.Cmd {
 	return m.load(p, false)
 }
 
-func (m *Model) moveRow(delta int) {
-	h := m.pageRows()
-	switch {
-	case m.detail != detailNone:
-		m.detailRows.move(delta, m.detailLen(), h)
-	case m.tab == tabDaily:
-		m.days.move(delta, m.dayLen(), h)
-	case m.tab == tabRepos:
-		m.repos.move(delta, len(m.repoRows()), h)
-	case m.tab == tabCosts:
-		m.skus.move(delta, m.skuLen(), h)
-	}
-}
+// halfPage is the distance of Ctrl+D and Ctrl+U for a page of n rows.
+func halfPage(n int) int { return max(1, n/2) }
 
+// openDetail opens the details of the focused panel's selected row. Its
+// view starts with its first panel focused; the view it came from keeps
+// its own focus, row and scroll position for Esc.
 func (m *Model) openDetail() {
-	r := m.report()
-	if r == nil || m.detail != detailNone {
+	if !m.canOpen() {
 		return
 	}
-	switch m.tab {
-	case tabDaily:
-		rows := m.dayRows()
-		if len(rows) == 0 {
-			return
-		}
-		if !r.Days[rows[m.days.cursor]].Known() {
-			return // a future day has nothing to break down
-		}
-		m.detail = detailDay
-	case tabRepos:
+	r := m.report()
+	switch m.focused() {
+	case panelDays:
+		m.detail, m.detailRows = detailDay, list{}
+		m.focus[screenDayDetail] = panelNone
+	case panelRepos:
 		rows := m.repoRows()
-		if len(rows) == 0 {
-			return
-		}
-		m.detail, m.detailRepo = detailRepo, rows[m.repos.cursor].Name
+		m.detail, m.detailRepo = detailRepo, rows[clamp(m.repos.cursor, 0, len(rows)-1)].Name
+		m.focus[screenRepoDetail] = panelNone
 		// Start at today, or the last day of a closed month.
 		m.detailRows = list{cursor: m.defaultDayIndex(r)}
 		m.detailRows.center(len(r.Days), m.detailPageRows())
-		return
-	default:
-		return
 	}
-	m.detailRows = list{}
 }
 
 // closeDetailKeepRow closes a detail. The list keeps the same row and
@@ -526,8 +580,11 @@ func (m *Model) closeDetailKeepRow() {
 func (m *Model) keepVisible() {
 	m.days.show(m.dayLen(), m.dailyRows())
 	m.repos.show(len(m.repoRows()), m.repoPageRows())
-	m.skus.show(m.skuLen(), m.costPageRows())
-	if m.detail != detailNone {
+	m.skus.clampScroll(m.skuLen(), m.costPageRows())
+	switch m.detail {
+	case detailDay:
+		m.detailRows.clampScroll(m.detailLen(), m.detailPageRows())
+	case detailRepo:
 		m.detailRows.show(m.detailLen(), m.detailPageRows())
 	}
 	m.clampHelp()

@@ -18,7 +18,7 @@ gh actions-cost config set lang ja
 gh actions-cost config set budget 25
 ```
 
-Without `--format`, the terminal UI starts. Use ←/→ to switch tabs, ↑/↓ to select, Enter for details, `[` and `]` for months and `?` for every key. Exports go to stdout and warnings to stderr. Invalid flags exit with status 2 and other errors with status 1. See the [export contract](docs/en/specification.md#export-contract).
+Without `--format`, the terminal UI starts. Use ←/→ to switch tabs, Tab to move between panels, ↑/↓ to select, Enter for details, `[` and `]` for months and `?` for every key. Exports go to stdout and warnings to stderr. Invalid flags exit with status 2 and other errors with status 1. See the [export contract](docs/en/specification.md#export-contract).
 
 `--web` serves the dashboard on `127.0.0.1` and opens it in your browser until you press Ctrl+C. Press `o` in the terminal UI to start it later, then `q` to quit both. `--port 9876` picks the port (the default lets the OS choose) and `--no-open` only prints the URL; `config set port` and `config set no-open true` remember them. The page has the same four views as the terminal UI, switches language without saving settings and loads nothing from the network; its assets ship in the binary.
 

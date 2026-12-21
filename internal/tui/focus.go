@@ -1,0 +1,175 @@
+package tui
+
+import "slices"
+
+// panel identifies an interactive panel: one that has a selection or
+// content to scroll. Static panels, such as summaries, are never focused.
+type panel int
+
+const (
+	panelNone panel = iota
+	// panelDays is the Daily chart and list. They share the selected day,
+	// so they are one focus stop.
+	panelDays
+	// panelRepos is the Repositories list.
+	panelRepos
+	// panelDayRepos lists the repositories of the selected day. It only
+	// scrolls, since its rows open nothing.
+	panelDayRepos
+	// panelRepoDays is a repository's chart and list of days, one focus
+	// stop like panelDays.
+	panelRepoDays
+	// panelCostItems is the Costs breakdown. It only scrolls.
+	panelCostItems
+)
+
+// screenID identifies a view that remembers its own focus: a tab or a
+// detail opened from it.
+type screenID int
+
+const (
+	screenOverview screenID = iota
+	screenDaily
+	screenDayDetail
+	screenRepos
+	screenRepoDetail
+	screenCosts
+	screenCount
+)
+
+// activeScreen returns the view on display.
+func (m *Model) activeScreen() screenID {
+	switch {
+	case m.detail == detailDay:
+		return screenDayDetail
+	case m.detail == detailRepo:
+		return screenRepoDetail
+	case m.tab == tabDaily:
+		return screenDaily
+	case m.tab == tabRepos:
+		return screenRepos
+	case m.tab == tabCosts:
+		return screenCosts
+	}
+	return screenOverview
+}
+
+// focusTargets returns the interactive panels of the current view in
+// focus order. Static, empty and hidden panels are left out, and so is a
+// panel that only scrolls when all of it is visible.
+func (m *Model) focusTargets() []panel {
+	if m.help || m.report() == nil {
+		return nil
+	}
+	var p panel
+	switch m.activeScreen() {
+	case screenDaily:
+		if m.dayLen() > 0 {
+			p = panelDays
+		}
+	case screenDayDetail:
+		if m.detailLen() > m.detailPageRows() {
+			p = panelDayRepos
+		}
+	case screenRepos:
+		if len(m.repoRows()) > 0 {
+			p = panelRepos
+		}
+	case screenRepoDetail:
+		if m.detailRepository() != nil {
+			p = panelRepoDays
+		}
+	case screenCosts:
+		if l := m.costsLayout(m.width, m.bodyHeight()); l.tableH > 0 && m.skuLen() > listRows(l.tableH, l.hintLines()) {
+			p = panelCostItems
+		}
+	}
+	if p == panelNone {
+		return nil
+	}
+	return []panel{p}
+}
+
+// focused returns the panel that receives movement keys, or panelNone.
+func (m *Model) focused() panel {
+	return pickFocus(m.focusTargets(), m.focus[m.activeScreen()])
+}
+
+// cycleFocus moves the focus delta stops through the current view's
+// panels, wrapping at either end, and remembers the choice for the view.
+func (m *Model) cycleFocus(delta int) {
+	targets := m.focusTargets()
+	if len(targets) == 0 {
+		return
+	}
+	m.focus[m.activeScreen()] = nextFocus(targets, m.focused(), delta)
+}
+
+// pickFocus returns want when it is one of targets. Otherwise the first
+// target has the focus, so a view whose remembered panel is hidden or
+// empty falls back predictably, and gets it back when it reappears.
+func pickFocus(targets []panel, want panel) panel {
+	if len(targets) == 0 {
+		return panelNone
+	}
+	if slices.Contains(targets, want) {
+		return want
+	}
+	return targets[0]
+}
+
+// nextFocus returns the target delta stops from cur, wrapping around.
+func nextFocus(targets []panel, cur panel, delta int) panel {
+	n := len(targets)
+	if n == 0 {
+		return panelNone
+	}
+	i := slices.Index(targets, cur)
+	if i < 0 {
+		if delta < 0 {
+			return targets[n-1]
+		}
+		return targets[0]
+	}
+	return targets[((i+delta)%n+n)%n]
+}
+
+// scrolls reports whether p moves its content rather than a selection.
+func (p panel) scrolls() bool {
+	return p == panelDayRepos || p == panelCostItems
+}
+
+// moveFocused moves the selection of the focused panel by delta rows, or
+// scrolls it when it has no selection. Other panels never move.
+func (m *Model) moveFocused(delta int) {
+	h := m.pageRows()
+	switch m.focused() {
+	case panelDays:
+		m.days.move(delta, m.dayLen(), h)
+	case panelRepos:
+		m.repos.move(delta, len(m.repoRows()), h)
+	case panelRepoDays:
+		m.detailRows.move(delta, m.detailLen(), h)
+	case panelDayRepos:
+		m.detailRows.scroll(delta, m.detailLen(), h)
+	case panelCostItems:
+		m.skus.scroll(delta, m.skuLen(), h)
+	}
+}
+
+// canOpen reports whether Enter opens details for the focused panel's
+// selected row.
+func (m *Model) canOpen() bool {
+	if m.detail != detailNone {
+		return false
+	}
+	r := m.report()
+	switch m.focused() {
+	case panelDays:
+		d := m.selectedDay()
+		return d >= 0 && r.Days[d].Known() // a future day has nothing to break down
+	case panelRepos:
+		return len(m.repoRows()) > 0
+	}
+	return false
+}
