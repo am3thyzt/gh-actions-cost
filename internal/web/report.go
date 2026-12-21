@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/am3thyzt/gh-actions-cost/internal/github"
-	"github.com/am3thyzt/gh-actions-cost/internal/i18n"
 	"github.com/am3thyzt/gh-actions-cost/internal/output"
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 )
@@ -32,18 +31,10 @@ type reportResponse struct {
 	// aligned with report.result.daily. Future days have none.
 	DayRepositories []dayRepositories `json:"dayRepositories"`
 	Budget          budgetResponse    `json:"budget"`
-	// Display holds monthly totals formatted in Go, the same way as in the
-	// terminal UI, so the page never rounds amounts with floating point.
-	Display summaryDisplay `json:"display"`
-}
-
-// summaryDisplay holds formatted monthly totals. Unknown values are null.
-// The formats are the same in both languages.
-type summaryDisplay struct {
-	RunnerMinutes *string `json:"runnerMinutes"`
-	GrossCost     *string `json:"grossCost"`
-	Discounts     *string `json:"discounts"`
-	NetCost       *string `json:"netCost"`
+	// Display holds every value the page shows, formatted in Go the same
+	// way as in the terminal UI, so the page never rounds numbers with
+	// floating point.
+	Display reportDisplay `json:"display"`
 }
 
 type dayRepositories struct {
@@ -55,11 +46,14 @@ type repositoryResponse struct {
 	// Name is null for unattributed usage.
 	Name *string `json:"name"`
 	output.Totals
+	Display valuesDisplay `json:"display"`
+	// Share is the repository's share of the day's totals.
+	Share shareDisplay `json:"share"`
 }
 
 // budgetResponse is the local budget comparison computed in Go, so the page
-// and the terminal UI agree. Amounts are unrounded; the page rounds them
-// for display. Absent values are null.
+// and the terminal UI agree. Amounts are unrounded; display.budget holds
+// them formatted. Absent values are null.
 type budgetResponse struct {
 	// State is "none", "unknown", "under", "at" or "over".
 	State       string         `json:"state"`
@@ -158,7 +152,11 @@ func newReportResponse(d Data) (reportResponse, error) {
 		out := dayRepositories{Date: day.Date.Format(time.DateOnly), Repositories: []repositoryResponse{}}
 		if day.Known() {
 			for _, repo := range day.Repositories {
-				rr := repositoryResponse{Totals: output.NewTotals(repo.Totals)}
+				rr := repositoryResponse{
+					Totals:  output.NewTotals(repo.Totals),
+					Display: newValuesDisplay(repo.Totals),
+					Share:   newShareDisplay(repo.Totals, day.Totals),
+				}
 				if !repo.Unattributed() {
 					name := repo.Name
 					rr.Name = &name
@@ -173,13 +171,7 @@ func newReportResponse(d Data) (reportResponse, error) {
 		return reportResponse{}, err
 	}
 	resp.Budget = newBudgetResponse(b)
-	t := r.Summary.Totals
-	resp.Display = summaryDisplay{
-		RunnerMinutes: format(t.Minutes, i18n.Number),
-		GrossCost:     format(t.Gross, i18n.USD),
-		Discounts:     format(t.Discount, i18n.USD),
-		NetCost:       format(t.Net, i18n.USD),
-	}
+	resp.Display = newReportDisplay(r, b)
 	return resp, nil
 }
 

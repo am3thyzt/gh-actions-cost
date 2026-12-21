@@ -157,7 +157,7 @@ type reportJSON struct {
 		Remaining *json.Number `json:"remaining"`
 		Excess    *json.Number `json:"excess"`
 	} `json:"budget"`
-	Display summaryDisplay `json:"display"`
+	Display reportDisplay `json:"display"`
 }
 
 func TestReportPayload(t *testing.T) {
