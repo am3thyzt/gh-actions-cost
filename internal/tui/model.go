@@ -307,7 +307,7 @@ func (m *Model) loaded(msg loadedMsg) {
 }
 
 // selection is what the user selected, by identity rather than by row, so
-// that a refresh that reorders rows keeps it.
+// that a refresh or a metric switch that reorders rows keeps it.
 type selection struct {
 	day  int    // index into Report.Days, or -1
 	repo string // name of the selected repository
@@ -322,7 +322,7 @@ func (m *Model) selection() selection {
 	return s
 }
 
-// restoreSelection selects s again after the report changed. A day or
+// restoreSelection selects s again after the rows changed. A day or
 // repository that is gone keeps the row number, clamped to the new rows,
 // and an open repository detail that is gone closes.
 func (m *Model) restoreSelection(s selection) {
@@ -445,7 +445,11 @@ func (m *Model) key(k string) tea.Cmd {
 	case "]":
 		return m.switchMonth(1)
 	case "m":
+		// Lists sorted by the metric reorder; keep the same day and
+		// repository selected, and an open day detail on the same day.
+		keep := m.selection()
 		m.metric = 1 - m.metric
+		m.restoreSelection(keep)
 		m.keepVisible()
 	case "g":
 		m.cumulative = !m.cumulative

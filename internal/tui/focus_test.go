@@ -490,3 +490,52 @@ func TestRowMarks(t *testing.T) {
 		}
 	}
 }
+
+// rankSource has a repository and a day that lead by minutes but trail by
+// net cost, because their minutes are fully discounted.
+func rankSource(t *testing.T) *usage.Source {
+	return &usage.Source{Items: []usage.Item{
+		item(t, 3, "octo-test/free-minutes", 1000, true),
+		item(t, 4, "octo-test/paid-minutes", 100, false),
+	}}
+}
+
+// Switching the metric reorders lists sorted by it, but keeps the same
+// repository and day selected, and an open day detail on the same day.
+func TestMetricSwitchKeepsSelection(t *testing.T) {
+	m, f := newTestModel(t, "en", 80, 24)
+	f.sources[june] = rankSource(t)
+	press(m, "r", "3", "home")
+	selected := func() string { return m.repoRows()[m.repos.cursor].Name }
+	if got := selected(); got != "octo-test/free-minutes" {
+		t.Fatalf("by minutes, first = %q", got)
+	}
+	press(m, "m")
+	if got := selected(); got != "octo-test/free-minutes" || m.repos.cursor != 1 {
+		t.Errorf("by net cost: row %d is %q", m.repos.cursor, got)
+	}
+	press(m, "m")
+	if got := selected(); got != "octo-test/free-minutes" || m.repos.cursor != 0 {
+		t.Errorf("back to minutes: row %d is %q", m.repos.cursor, got)
+	}
+
+	press(m, "2", "s", "home") // Daily by minutes: Jun 3 first
+	day := func() int { return m.report().Days[m.selectedDay()].Date.Day() }
+	if day() != 3 {
+		t.Fatalf("by minutes, first day = Jun %d", day())
+	}
+	press(m, "enter", "m")
+	if m.detail != detailDay || day() != 3 {
+		t.Errorf("after m: detail = %d, day = Jun %d", m.detail, day())
+	}
+	if s := screen(m); !strings.Contains(s, "Repositories on Jun 3") {
+		t.Errorf("detail switched day:\n%s", s)
+	}
+	press(m, "esc")
+	if day() != 3 || m.dayRows()[m.days.cursor] != 2 || m.days.cursor == 0 {
+		t.Errorf("after Esc: row %d is Jun %d", m.days.cursor, day())
+	}
+	if s := screen(m); !strings.Contains(s, "›Jun 3") {
+		t.Errorf("Jun 3 is not the selected row:\n%s", s)
+	}
+}
