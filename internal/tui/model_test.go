@@ -245,22 +245,47 @@ func TestBillingAndDashboardKeys(t *testing.T) {
 		t.Errorf("b: notice = %q", m.notice)
 	}
 
-	// Without the dashboard (#12), o says so.
+	// Without a dashboard, o says so.
 	press(m, "o")
 	if m.notice != "The web dashboard is not available yet" {
 		t.Errorf("o without dashboard: %q", m.notice)
 	}
-	// A stub stands in for the dashboard until #12.
-	calls := 0
-	m.cfg.OpenDashboard = func() (string, error) { calls++; return "http://127.0.0.1:9876/", nil }
+
+	// With --no-open, o starts or reuses the server and only shows its URL.
+	starts := 0
+	m.cfg.StartDashboard = func() (string, error) { starts++; return "http://127.0.0.1:9876/", nil }
 	press(m, "o", "o")
-	if calls != 2 || m.notice != "Dashboard: http://127.0.0.1:9876/" {
-		t.Errorf("o: calls = %d, notice = %q", calls, m.notice)
+	if starts != 2 || m.notice != "Dashboard: http://127.0.0.1:9876/" || m.noticeErr {
+		t.Errorf("o without a browser: starts = %d, notice = %q", starts, m.notice)
 	}
-	m.cfg.OpenDashboard = func() (string, error) { return "", errors.New("port in use") }
+
+	// Otherwise the browser opens through the exec path, after the
+	// terminal is released, never from the model itself.
+	opened = 0
+	m.cfg.OpenDashboard = func(string, io.Writer, io.Writer) error { opened++; return nil }
+	_, cmd = m.Update(keyMsg("o"))
+	if cmd == nil {
+		t.Fatal("o returned no command")
+	}
+	_, cmd = m.Update(cmd())
+	if cmd == nil || opened != 0 {
+		t.Fatalf("o: exec cmd = %v, opened before release = %d", cmd != nil, opened)
+	}
+	m.Update(m.dashboardOpened("http://127.0.0.1:9876/", nil))
+	if m.notice != "Opened the dashboard: http://127.0.0.1:9876/" || m.noticeErr {
+		t.Errorf("opened: notice = %q", m.notice)
+	}
+	m.Update(m.dashboardOpened("http://127.0.0.1:9876/", errors.New("no browser")))
+	if !m.noticeErr || !strings.Contains(m.notice, "Dashboard: http://127.0.0.1:9876/") || !strings.Contains(m.notice, "no browser") {
+		t.Errorf("browser failure: %q", m.notice)
+	}
+
+	// A failed start, such as a taken port, opens nothing.
+	opened = 0
+	m.cfg.StartDashboard = func() (string, error) { return "", errors.New("port in use") }
 	press(m, "o")
-	if !m.noticeErr || !strings.Contains(m.notice, "port in use") {
-		t.Errorf("failed o: %q", m.notice)
+	if !m.noticeErr || !strings.Contains(m.notice, "Could not open the dashboard: port in use") || opened != 0 {
+		t.Errorf("failed o: %q, opened %d", m.notice, opened)
 	}
 }
 
@@ -398,5 +423,41 @@ func TestBillingFailureNotice(t *testing.T) {
 		if s := screen(m); !strings.Contains(s, "!! "+strings.TrimSuffix(c.failed, ": ")) {
 			t.Errorf("%s: failure not shown:\n%s", c.lang, s)
 		}
+	}
+}
+
+func TestDashboardOpensWithTheTerminalReleased(t *testing.T) {
+	m, _ := newTestModel(t, "en", 80, 24)
+	var out syncBuffer
+	type call struct {
+		url    string
+		stdout io.Writer
+	}
+	got := make(chan call, 1)
+	m.cfg.StartDashboard = func() (string, error) { return "http://127.0.0.1:9876/", nil }
+	m.cfg.OpenDashboard = func(url string, stdout, _ io.Writer) error {
+		got <- call{url, stdout}
+		return nil
+	}
+	in, inW := io.Pipe()
+	defer inW.Close()
+	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(&out), tea.WithoutSignals(),
+		tea.WithWindowSize(80, 24), tea.WithEnvironment([]string{"TERM=dumb"}))
+	done := make(chan error, 1)
+	go func() { _, err := p.Run(); done <- err }()
+	p.Send(keyMsg("o"))
+	select {
+	case c := <-got:
+		if c.url != "http://127.0.0.1:9876/" || c.stdout != &out {
+			t.Errorf("opener got %q and stdout %T, want the URL and the program's output", c.url, c.stdout)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the opener did not run")
+	}
+	p.Quit()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the program did not quit")
 	}
 }

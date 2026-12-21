@@ -80,6 +80,8 @@
   "notice.no_future_month": "これより後の月はまだ始まっていません（UTC）",
   "notice.web": "ダッシュボード: {url}",
   "notice.web_failed": "ダッシュボードを開けませんでした",
+  "notice.web_open_failed": "ブラウザーを開けませんでした。ダッシュボード: {url}",
+  "notice.web_opened": "ダッシュボードを開きました: {url}",
   "notice.web_unavailable": "Web ダッシュボードはまだ利用できません",
   "overview.this_month": "今月の概要",
   "overview.top_repos": "上位リポジトリ（{metric}順）",

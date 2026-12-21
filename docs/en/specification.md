@@ -2,7 +2,7 @@
 
 [日本語](../ja/specification.md)
 
-Local settings, the flags, JSON/CSV exports and the terminal UI are implemented. The web dashboard and its server lifecycle are planned; until then `--web` reports that it is not available yet and `o` in the terminal UI says so.
+Local settings, the flags, JSON/CSV exports, the terminal UI and the dashboard server are implemented. The full web dashboard page is planned; until then the server shows a preview page with the month's runner minutes and net cost.
 
 ## Views
 
@@ -40,9 +40,9 @@ Budget comparisons are display-only. Reject `--budget` with `--format` to avoid 
 | Flags | Behavior |
 | --- | --- |
 | `--tui` | Default. Start the terminal UI only. |
-| `-w`, `--web` | Start the dashboard and open a browser. Add `--tui` for both. |
+| `-w`, `--web` | Start the dashboard, print `Dashboard: URL` to stdout and open a browser. Alone it serves until Ctrl+C and needs no terminal. Add `--tui` for both; quitting the TUI stops the server. |
 | `-p`, `--port` | Applies to `--web` and to a dashboard started later with `o`. 0 (default) lets the OS choose. Reserve 1–65535 only at server start. Report conflicts without switching ports. |
-| `--no-open` | Suppress automatic browser launch when the dashboard starts. Print the URL. |
+| `--no-open` | Suppress automatic browser launch when the dashboard starts. Print the URL (with `o`, show it in the status line). |
 | `-l`, `--lang` | Default `en` or `ja`. Web inherits the language and offers a switch. |
 | `-m`, `--month YYYY-MM` | Default to the current UTC month. Reject invalid or future months. Applies to views and exports. |
 | `--budget USD` | Optional nonnegative USD amount with up to two decimal places, e.g. `25.50`. Reject signs, currency symbols, exponents and grouping separators. |
@@ -80,4 +80,4 @@ Schema version 1 adds a `categories` split (runner, storage, other) and a month-
 
 The terminal UI needs an interactive terminal; otherwise it exits 1 and suggests `--format`. Below 60×16 it asks for a larger window. Charts leave days that have not started blank and mark a day without rows `·`, a measured zero `_` and an unknown value `?`. Every state also has a text marker: `›` for the selected row, brackets for the active tab, `!` for warnings and `!!` for errors.
 
-`o` starts the server if needed and opens its URL. Reuse the listener. Bind only to `127.0.0.1`, validate Host, deny cross-origin access and serve local assets. Shut down on `q` or Ctrl+C.
+The default TUI opens no port. The first `o` starts the server, later presses reuse it, and the browser opens after the TUI releases the terminal; with `--no-open` the status line shows the URL. A failed start, such as a taken port, opens nothing and can be retried. The server binds only to `127.0.0.1`, accepts only its own `127.0.0.1:PORT` or `localhost:PORT` Host, denies cross-origin requests and serves only embedded assets: no CDN, external fonts or Node.js. It shuts down and releases the port on `q`, Ctrl+C or, with `--web` alone, an interrupt.

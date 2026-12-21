@@ -4,12 +4,13 @@
 
 個人アカウントの GitHub Actions でランナーを何分使い、どのリポジトリで使用量が増え、割引後にいくらかかったかを確認するツールです。
 
-**現在は開発初期で、未リリースです。** ターミナル画面、JSON・CSV の出力、`config` コマンドは使えます。Web 画面は実装予定です。
+**現在は開発初期で、未リリースです。** ターミナル画面、JSON・CSV の出力、`config` コマンド、ローカルの Web 画面用サーバーは使えます。完全な Web 画面のページは実装予定で、現在はプレビューを表示します。
 
 ## 使い方
 
 ```sh
 gh actions-cost
+gh actions-cost --web
 gh actions-cost --lang ja --month 2026-06
 gh actions-cost --format json
 gh actions-cost --month 2026-06 --format csv > usage.csv
@@ -19,14 +20,9 @@ gh actions-cost config set budget 25
 
 `--format` を付けなければターミナル画面が起動します。←/→ でタブ、↑/↓ で選択、Enter で詳細、`[` と `]` で月を切り替え、`?` ですべてのキーを表示します。出力は標準出力に、警告は標準エラーに出します。フラグの誤りは終了コード 2、それ以外のエラーは 1 です。詳しくは[出力仕様](docs/ja/specification.md#出力仕様)を参照してください。
 
-Web 画面の実装後の利用例（予定）:
+`--web` は `127.0.0.1` で Web 画面を起動してブラウザーで開き、Ctrl+C まで動作します。ターミナル画面で `o` を押すと後から起動でき、`q` で両方を終了します。`--port 9876` でポートを指定し（既定は OS が選択）、`--no-open` では URL の表示だけにします。`config set port` と `config set no-open true` で保存できます。必要なファイルはバイナリに同梱します。
 
-```sh
-gh extension install am3thyzt/gh-actions-cost
-gh actions-cost --web --port 9876 --no-open
-```
-
-ターミナル画面で `o` を押すと空きポートにローカル画面を起動し、`q` で両方を終了します。Web 画面は `127.0.0.1` で動作し、必要なファイルはバイナリに同梱します。
+初回リリース後の予定: `gh extension install am3thyzt/gh-actions-cost`。
 
 ## レポートの見方
 
