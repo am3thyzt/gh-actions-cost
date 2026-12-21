@@ -144,9 +144,10 @@ type Model struct {
 	detailRepo string // repository name of a repository detail
 	detailRows list
 
-	help      bool
-	notice    string // a short message after an action, such as opening a URL
-	noticeErr bool
+	help       bool
+	helpOffset int    // first visible help line when the help scrolls
+	notice     string // a short message after an action, such as opening a URL
+	noticeErr  bool
 }
 
 // New returns a model for cfg. ctx bounds every read; cancel it to stop
@@ -314,18 +315,34 @@ func (m *Model) closeDetail() {
 func (m *Model) key(k string) tea.Cmd {
 	m.notice, m.noticeErr = "", false
 	if m.help {
+		// Movement keys scroll a help that does not fit; any other key
+		// closes it.
 		switch k {
 		case "q", "ctrl+c":
 			return tea.Quit
+		case "up", "k":
+			m.helpOffset--
+		case "down", "j":
+			m.helpOffset++
+		case "pgup":
+			m.helpOffset -= boxLines(m.height - 4)
+		case "pgdown", "space":
+			m.helpOffset += boxLines(m.height - 4)
+		case "home":
+			m.helpOffset = 0
+		case "end":
+			m.helpOffset = 1 << 20
+		default:
+			m.help = false
 		}
-		m.help = false // any other key closes help
+		m.clampHelp()
 		return nil
 	}
 	switch k {
 	case "q", "ctrl+c":
 		return tea.Quit
 	case "?":
-		m.help = true
+		m.help, m.helpOffset = true, 0
 	case "right", "l", "tab":
 		m.switchTab(1)
 	case "left", "h", "shift+tab":
@@ -513,6 +530,13 @@ func (m *Model) keepVisible() {
 	if m.detail != detailNone {
 		m.detailRows.show(m.detailLen(), m.detailPageRows())
 	}
+	m.clampHelp()
+}
+
+// clampHelp keeps the help offset within the lines that can scroll at the
+// current size.
+func (m *Model) clampHelp() {
+	m.helpOffset = clamp(m.helpOffset, 0, max(0, len(m.helpLines(m.width))-boxLines(m.height-4)))
 }
 
 func firstLine(err error) string {

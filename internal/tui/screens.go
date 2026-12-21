@@ -96,7 +96,8 @@ func (m *Model) costPageRows() int {
 	if m.report() == nil {
 		return 1
 	}
-	return listRows(m.bodyHeight()-len(m.costsSummary(m.width))-2, 1)
+	l := m.costsLayout(m.width, m.bodyHeight())
+	return listRows(l.tableH, l.hintLines())
 }
 
 // chart draws the daily series ps in a box with rows of bars, which
@@ -192,7 +193,7 @@ func (m *Model) metricName() string {
 
 // summaryLines lists minutes, net cost, the forecast and budget progress
 // in at most n lines. Minutes and net cost always stay; the forecast goes
-// first, then the budget, when n is too small.
+// first, then the budget, when n is too small. Costs shows the budget too.
 func (m *Model) summaryLines(r *usage.Report, w, n int) []string {
 	label := func(key string) string { return padRight(m.cat.T(key), labelW) }
 	sum := r.Summary.Totals
@@ -216,7 +217,7 @@ func (m *Model) summaryLines(r *usage.Report, w, n int) []string {
 		forecast = append(forecast, label("summary.forecast")+faint(m.cat.T("forecast.later")))
 	}
 	if d := m.current().data; d != nil && d.Target != nil {
-		for i, l := range m.budgetLines(r, d.Target, w-4-labelW) {
+		for i, l := range m.budgetLines(r, d.Target, w-4-labelW, true) {
 			if i == 0 {
 				budget = append(budget, label("summary.budget")+l)
 			} else {
@@ -235,7 +236,8 @@ func (m *Model) summaryLines(r *usage.Report, w, n int) []string {
 
 // budgetLines shows progress against a local target in w columns: the
 // text and its bar on one line when they fit, else the bar on a second line.
-func (m *Model) budgetLines(r *usage.Report, target *usage.Decimal, w int) []string {
+// Without withBar it shows only the text.
+func (m *Model) budgetLines(r *usage.Report, target *usage.Decimal, w int, withBar bool) []string {
 	b, err := r.Budget(target)
 	if err != nil {
 		return []string{m.cat.T("value.unknown")}
@@ -265,7 +267,7 @@ func (m *Model) budgetLines(r *usage.Report, target *usage.Decimal, w int) []str
 	if b.Understated {
 		s += warnText(" !")
 	}
-	if !b.HasPercent {
+	if !b.HasPercent || !withBar {
 		return []string{s}
 	}
 	bar := func(n int) string {
@@ -480,9 +482,18 @@ func (m *Model) repoDetailBody(w, h int) []string {
 
 // --- Costs ---
 
-// costsSummary lists gross, discounts and net cost, then the local
-// budget, for a box w columns wide.
-func (m *Model) costsSummary(w int) []string {
+// Detail levels of the Costs summary, from the most complete.
+const (
+	costsFull    = iota // amounts, the budget and notes
+	costsNoNotes        // amounts and the budget
+	costsMinimal        // amounts and one budget line, without its bar
+)
+
+// costsSummary lists gross, discounts and net cost, then the local budget,
+// for a box w columns wide. At costsFull it adds how to set a budget and
+// what the amounts mean; short terminals leave the notes to the help.
+func (m *Model) costsSummary(w, level int) []string {
+	notes := level == costsFull
 	r := m.report()
 	sum := r.Summary.Totals
 	label := func(key string) string { return padRight(m.cat.T(key), labelW) }
@@ -495,71 +506,183 @@ func (m *Model) costsSummary(w int) []string {
 	}
 	d := m.current().data
 	if d.Target == nil {
-		lines = append(lines, label("summary.budget")+faint(m.cat.T("budget.none")),
-			faint(indent+m.cat.T("budget.setup")))
+		lines = append(lines, label("summary.budget")+faint(m.cat.T("budget.none")))
+		if notes {
+			lines = append(lines, faint(indent+m.cat.T("budget.setup")))
+		}
 	} else {
-		for i, l := range m.budgetLines(r, d.Target, w-4-labelW) {
+		for i, l := range m.budgetLines(r, d.Target, w-4-labelW, level != costsMinimal) {
 			if i == 0 {
 				lines = append(lines, label("summary.budget")+l)
 			} else {
 				lines = append(lines, indent+l)
 			}
 		}
-		for _, l := range wrap(m.cat.T("budget.local_only"), w-4-labelW) {
-			lines = append(lines, faint(indent+l))
+		if notes {
+			for _, l := range wrap(m.cat.T("budget.local_only"), w-4-labelW) {
+				lines = append(lines, faint(indent+l))
+			}
 		}
 	}
-	for _, l := range wrap(m.cat.T("costs.note"), w-4) {
-		lines = append(lines, faint(l))
+	if notes {
+		for _, l := range wrap(m.cat.T("costs.note"), w-4) {
+			lines = append(lines, faint(l))
+		}
 	}
 	return lines
 }
 
-func (m *Model) costsBody(w, h int) []string {
-	amount := func(v usage.Measure) string { return padLeft(m.usd(v), colNum) }
-	out := box(m.cat.T("costs.title", "month", m.cat.Month(m.period)), m.costsSummary(w), w)
+// costsLayout places the Costs summary and breakdown in w×h.
+type costsLayout struct {
+	beside   bool
+	summaryW int      // width of the summary box
+	summary  []string // summary lines
+	tableW   int
+	tableH   int  // total height of the breakdown box, 0 to leave it out
+	hint     bool // the breakdown ends with the billing hint
+}
 
-	// Breakdown: categories, then SKUs.
-	qtyW := 16
-	if w >= wideWidth {
-		qtyW = 24
+// costsTableMin is the smallest breakdown box: a border, a header and a
+// row. Below costsHintMin the billing hint is left to the key line.
+const (
+	costsTableMin = 4
+	costsHintMin  = 7
+)
+
+func (m *Model) costsLayout(w, h int) costsLayout {
+	l := costsLayout{summaryW: w, tableW: w}
+	if w >= costsBesideWidth {
+		l.beside, l.summaryW = true, clamp(w*2/5, 50, 72)
+		l.tableW, l.tableH = w-l.summaryW, h
+		for level := costsFull; level <= costsMinimal; level++ {
+			if l.summary = m.costsSummary(l.summaryW, level); len(l.summary)+2 <= h {
+				break
+			}
+		}
+	} else {
+		// Drop notes, then the budget bar, until the breakdown keeps a few
+		// rows.
+		want := min(costsHintMin, len(m.costRows())+3+m.billingHintLines())
+		for level := costsFull; level <= costsMinimal; level++ {
+			if l.summary = m.costsSummary(w, level); h-len(l.summary)-2 >= want {
+				break
+			}
+		}
+		if rest := h - len(l.summary) - 2; rest >= costsTableMin {
+			l.tableH = rest
+		}
 	}
-	itemW := max(10, w-4-2-qtyW-3*(colNum+1)-1)
-	header := " " + padRight(m.cat.T("column.item"), itemW) + " " + padLeft(m.cat.T("column.quantity"), qtyW) + " " +
-		padLeft(m.cat.T("column.gross"), colNum) + " " + padLeft(m.cat.T("column.discounts"), colNum) + " " +
-		padLeft(m.cat.T("column.net"), colNum)
-	table := []string{faint(header)}
+	l.hint = m.cfg.OpenBilling != nil && l.tableH >= costsHintMin
+	return l
+}
+
+// hintLines is the number of lines the billing hint takes.
+func (l costsLayout) hintLines() int {
+	if l.hint {
+		return 1
+	}
+	return 0
+}
+
+// billingHintLines is the number of lines the billing hint needs.
+func (m *Model) billingHintLines() int {
+	if m.cfg.OpenBilling != nil {
+		return 1
+	}
+	return 0
+}
+
+func (m *Model) costsBody(w, h int) []string {
+	l := m.costsLayout(w, h)
+	summary := box(m.cat.T("costs.title", "month", m.cat.Month(m.period)), l.summary, l.summaryW)
+	if l.tableH == 0 {
+		return summary
+	}
+	table := box(m.cat.T("costs.breakdown"), m.costsTable(l), l.tableW)
+	if l.beside {
+		return beside(summary, table, l.summaryW)
+	}
+	return append(summary, table...)
+}
+
+// costsTable lists categories, then SKUs, in the breakdown box of l.
+func (m *Model) costsTable(l costsLayout) []string {
 	rows := m.costRows()
-	rest := h - len(out)
-	page := listRows(rest, 1)
+	names := []string{m.cat.T("column.item")}
+	qtys := []string{m.cat.T("column.quantity")}
+	amounts := [3][]string{{m.cat.T("column.gross")}, {m.cat.T("column.discounts")}, {m.cat.T("column.net")}}
+	for _, cr := range rows {
+		names = append(names, m.costRowName(cr))
+		qtys = append(qtys, m.costRowQuantity(cr))
+		for j, v := range []usage.Measure{cr.totals.Gross, cr.totals.Discount, cr.totals.Net} {
+			amounts[j] = append(amounts[j], m.usd(v))
+		}
+	}
+	// Amounts are colNum columns wide when every item and quantity still
+	// fits, else narrower down to their widest value, so narrow terminals
+	// never cut the net cost. Item and quantity share the rest, each up to
+	// its widest value, so short labels do not push the amounts away.
+	// Widths come from every row, so they stay put while scrolling.
+	inner := l.tableW - 4 - 1 - 2 // border, cursor, incomplete mark
+	need := nameWidth(names, 10, 1<<20) + 1 + nameWidth(qtys, 8, 1<<20)
+	var amtW [3]int
+	used := 0
+	for pad := colNum; pad >= 0; pad-- {
+		used = 0
+		for j := range amtW {
+			amtW[j] = max(pad, nameWidth(amounts[j], 1, 1<<20))
+			used += amtW[j] + 1
+		}
+		if inner-used-1 >= need {
+			break
+		}
+	}
+	avail := inner - used - 1
+	itemW := nameWidth(names, 10, max(10, avail-8))
+	qtyW := max(1, min(nameWidth(qtys, 8, 1<<20), avail-itemW))
+	header := " " + padRight(names[0], itemW) + " " + padLeft(qtys[0], qtyW)
+	for j := range amtW {
+		header += " " + padLeft(amounts[j][0], amtW[j])
+	}
+	table := []string{faint(header)}
+	page := listRows(l.tableH, l.hintLines())
 	for i := m.skus.offset; i < min(len(rows), m.skus.offset+page); i++ {
 		cr := rows[i]
-		var name, qty string
+		name := padRight(names[i+1], itemW)
 		if cr.sku == nil {
-			name = bold(padRight(m.cat.T("category."+string(cr.category)), itemW))
-			if cr.category == usage.CategoryRunner {
-				qty = m.minutes(cr.totals.Minutes) + " " + m.cat.T("unit.minutes")
-			}
-		} else {
-			name = padRight("  "+sanitize(cr.sku.SKU), itemW)
-			qty = m.measure(cr.sku.Quantity, i18n.Number) + " " + sanitize(cr.sku.Unit)
+			name = bold(name)
 		}
-		cells := name + " " + padLeft(qty, qtyW) + " " + amount(cr.totals.Gross) + " " + amount(cr.totals.Discount) + " " +
-			amount(cr.totals.Net) + incompleteMark(cr.totals)
-		table = append(table, row(i == m.skus.cursor, cells))
+		cells := name + " " + padLeft(qtys[i+1], qtyW)
+		for j := range amtW {
+			cells += " " + padLeft(amounts[j][i+1], amtW[j])
+		}
+		table = append(table, row(i == m.skus.cursor, cells+incompleteMark(cr.totals)))
 	}
-	for len(table) < page+1 {
-		table = append(table, "")
-	}
-	if m.cfg.OpenBilling != nil {
+	if l.hint {
 		table = append(table, faint(m.cat.T("costs.billing_hint")))
-	} else {
-		table = append(table, "")
 	}
-	if rest >= 5 {
-		out = append(out, box(m.cat.T("costs.breakdown"), table, w)...)
+	return table
+}
+
+// costRowQuantity is the quantity of a SKU with its unit, the runner
+// minutes of the runner category, or "" for other categories, whose SKUs
+// may use different units.
+func (m *Model) costRowQuantity(cr costRow) string {
+	switch {
+	case cr.sku != nil:
+		return m.measure(cr.sku.Quantity, i18n.Number) + " " + sanitize(cr.sku.Unit)
+	case cr.category == usage.CategoryRunner:
+		return m.minutes(cr.totals.Minutes) + " " + m.cat.T("unit.minutes")
 	}
-	return out
+	return ""
+}
+
+// costRowName is the label of a category or an indented SKU.
+func (m *Model) costRowName(cr costRow) string {
+	if cr.sku == nil {
+		return m.cat.T("category." + string(cr.category))
+	}
+	return "  " + sanitize(cr.sku.SKU)
 }
 
 func itoa(n int) string { return i18n.Number(usage.NewDecimal(int64(n))) }

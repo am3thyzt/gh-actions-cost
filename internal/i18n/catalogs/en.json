@@ -90,6 +90,7 @@
   "repos.selected": "Selected: {name}",
   "repos.title": "Repositories ({count})",
   "screen.too_small": "The terminal is {width}×{height}. Resize it to at least {min_width}×{min_height}, or press q to quit.",
+  "scroll.range": "{first}–{last} of {total}",
   "sort.by_metric": "by {metric}",
   "sort.by_name": "by name",
   "state.failed": "Could not read usage for {month}",
