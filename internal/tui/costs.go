@@ -213,6 +213,30 @@ func (l costsLayout) height() int {
 // the chart, the repositories and then the breakdown do. The breakdown and its first row stay on screen down to
 // the 60×12 minimum, and sizes do not depend on the selection.
 func (m *Model) costsLayout(w, h int) costsLayout {
+	// A key press asks for the layout several times: for the focus, the
+	// page size and the frame. It depends only on the size and the data
+	// shown, so the last one is kept.
+	d := m.current().data
+	if c := &m.costsMemo; c.ok && c.data == d && c.w == w && c.h == h {
+		return c.l
+	}
+	l := m.layoutCosts(w, h)
+	m.costsMemo = costsLayoutMemo{data: d, w: w, h: h, l: l, ok: true}
+	return l
+}
+
+// costsLayoutMemo is the last Costs layout and what it was computed for.
+// A report, its budget target and its freshness come with one *Data, and
+// a new read or a failed refresh replaces it.
+type costsLayoutMemo struct {
+	data *Data
+	w, h int
+	l    costsLayout
+	ok   bool
+}
+
+// layoutCosts computes costsLayout.
+func (m *Model) layoutCosts(w, h int) costsLayout {
 	l := costsLayout{wide: w >= costsBesideWidth, level: costsTotals, leftW: w, chartW: w}
 	if m.report() == nil {
 		return l

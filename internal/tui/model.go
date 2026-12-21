@@ -162,6 +162,10 @@ type Model struct {
 	costReposOf string
 	// costCache holds the breakdown rows' repositories for a report.
 	costCache costContribCache
+	// derived holds values worked out from a report.
+	derived reportCache
+	// costsMemo is the last Costs layout.
+	costsMemo costsLayoutMemo
 	// topRepos is the Overview ranking and dayRepos the selected day's
 	// repositories on Overview. dayRepos belongs to day index dayReposOf
 	// and starts at the top again for another day.
