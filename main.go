@@ -1,32 +1,15 @@
-// Gh-actions-cost is a GitHub CLI (gh) extension.
+// Gh-actions-cost is a GitHub CLI extension that shows GitHub Actions usage
+// and cost for a personal account.
 //
 // Usage:
 //
-//	gh actions-cost
+//	gh actions-cost --format json
 //
-// For more examples of using go-gh, see
-// https://github.com/cli/go-gh/blob/trunk/example_gh_test.go
+// Run gh actions-cost --help for all commands and flags.
 package main
 
-import (
-	"fmt"
+import "github.com/am3thyzt/gh-actions-cost/cmd"
 
-	"github.com/cli/go-gh/v2/pkg/api"
-)
-
-// main prints a greeting and the login of the authenticated GitHub user.
 func main() {
-	fmt.Println("hi world, this is the gh-actions-cost extension!")
-	client, err := api.DefaultRESTClient()
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	response := struct {Login string}{}
-	err = client.Get("user", &response)
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	fmt.Printf("running as %s\n", response.Login)
+	cmd.Execute()
 }

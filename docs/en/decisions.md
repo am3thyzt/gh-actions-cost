@@ -18,6 +18,8 @@
 
 ## Dependency policy
 
-Target three direct Go dependencies for the first release. Keep go-gh for authentication, Cobra for commands and Bubble Tea for keyboard input, resizing and terminal restoration. Only go-gh is present in the scaffold. Record the transitive dependency and binary size changes when adding the others.
+Target three direct Go dependencies for the first release. Keep go-gh for authentication, Cobra for commands and Bubble Tea for keyboard input, resizing and terminal restoration. Record the transitive dependency and binary size changes when adding each one.
+
+- **Cobra v1.10.2** (Apache-2.0) adds `spf13/pflag` (BSD-3-Clause) and, on Windows only, `inconshreveable/mousetrap` (Apache-2.0) to the build. With the CLI, settings, API client and exports, a stripped linux/amd64 binary grew from about 7.7 MB (scaffold) to 10.2 MB.
 
 Use the standard library for JSON settings and HTTP. Two settings do not justify adding Viper. Draw terminal charts with Unicode and web charts with SVG. Ship everything in one binary per platform.
