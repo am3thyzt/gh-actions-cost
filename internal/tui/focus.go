@@ -181,17 +181,33 @@ func (m *Model) cycleFocus(delta int) {
 	m.focus[m.activeScreen()] = nextFocus(targets, m.focused(), delta)
 }
 
-// pickFocus returns want when it is one of targets. Otherwise the first
-// target has the focus, so a view whose remembered panel is hidden or
-// empty falls back predictably, and gets it back when it reappears.
+// pickFocus returns want when it is one of targets. A hidden or empty
+// panel that shows the selection of another passes the focus to that
+// panel, so hiding the Costs repositories focuses the breakdown they
+// belong to. Otherwise the first target has the focus, so a view falls
+// back predictably. The view keeps want and gets it back when it
+// reappears.
 func pickFocus(targets []panel, want panel) panel {
 	if len(targets) == 0 {
 		return panelNone
 	}
-	if slices.Contains(targets, want) {
-		return want
+	for p := want; p != panelNone; p = p.owner() {
+		if slices.Contains(targets, p) {
+			return p
+		}
 	}
 	return targets[0]
+}
+
+// owner is the panel whose selection p shows, or panelNone.
+func (p panel) owner() panel {
+	switch p {
+	case panelCostRepos:
+		return panelCostItems
+	case panelDaySKUs:
+		return panelDayRepos
+	}
+	return panelNone
 }
 
 // nextFocus returns the target delta stops from cur, wrapping around.

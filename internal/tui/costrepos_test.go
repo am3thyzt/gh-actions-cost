@@ -326,3 +326,47 @@ func TestCostsChartStaysReadable(t *testing.T) {
 		t.Errorf("the partly discounted day has no gross shade:\n%s", strings.Join(lines, "\n"))
 	}
 }
+
+// A cost detail of a row with a long name keeps its repositories box whole
+// on short terminals: the totals shorten to the row and its net cost, and
+// then to the lines that fit.
+func TestCostDetailTotalsLeaveRoomForTheList(t *testing.T) {
+	for _, lang := range i18n.Langs() {
+		cat, _ := i18n.Load(lang)
+		for _, size := range [][2]int{{60, 12}, {61, 12}, {60, 13}, {75, 14}, {60, 15}, {120, 36}} {
+			m, f := newTestModel(t, lang, size[0], size[1])
+			src := sampleSource(t)
+			src.Items[0].SKU = "actions_" + strings.Repeat("fictional_long_sku_", 3) + "name"
+			f.sources[june] = src
+			press(m, "r", "4", "tab", "end")
+			for m.selectedCostRow(); ; {
+				cr, _ := m.selectedCostRow()
+				if cr.sku != nil && strings.Contains(cr.sku.SKU, "fictional_long") {
+					break
+				}
+				before := m.skus.cursor
+				press(m, "up")
+				if m.skus.cursor == before {
+					t.Fatalf("%s %v: the long SKU row is not in the breakdown", lang, size)
+				}
+			}
+			press(m, "enter")
+			if m.detail != detailCost {
+				t.Fatalf("%s %v: detail = %d", lang, size, m.detail)
+			}
+			name := fmt.Sprintf("%s %v", lang, size)
+			out := m.render()
+			checkCells(t, name, out, size[0], size[1])
+			s := stripStyles(out)
+			checkPanels(t, name, s)
+			for _, want := range []string{cat.T("column.repository"), "octo-test/demo", "$0.72"} {
+				if !strings.Contains(s, want) {
+					t.Errorf("%s: lacks %q:\n%s", name, want, s)
+				}
+			}
+			if size[1] >= 13 && !strings.Contains(s, cat.T("tui.costs.net")) {
+				t.Errorf("%s: the net cost is gone:\n%s", name, s)
+			}
+		}
+	}
+}

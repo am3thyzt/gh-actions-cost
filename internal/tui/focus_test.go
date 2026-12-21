@@ -55,6 +55,11 @@ func TestPickFocusFallsBackToTheFirstPanel(t *testing.T) {
 		{two, panelNone, panelDays},
 		{two, panelCostItems, panelDays},
 		{[]panel{panelRepos}, panelDays, panelRepos},
+		// A hidden panel passes the focus to the panel whose selection it
+		// shows, not to the first one.
+		{[]panel{panelCostsChart, panelCostItems}, panelCostRepos, panelCostItems},
+		{[]panel{panelCostsChart}, panelCostRepos, panelCostsChart},
+		{[]panel{panelDayRepos}, panelDaySKUs, panelDayRepos},
 	}
 	for _, c := range cases {
 		if got := pickFocus(c.targets, c.want); got != c.got {
@@ -340,6 +345,33 @@ func TestFocusAcrossResize(t *testing.T) {
 		if max := max(0, m.skuLen()-m.costPageRows()); m.skus.offset < 0 || m.skus.offset > max {
 			t.Errorf("%v: offset %d outside 0..%d", size, m.skus.offset, max)
 		}
+	}
+}
+
+// When a resize hides the Costs repositories, the breakdown they belong to
+// takes the focus, and the repositories get it back when they reappear.
+func TestCostsFocusStaysWithTheBreakdownOnResize(t *testing.T) {
+	m, _ := newTestModel(t, "en", 120, 36)
+	m.costCache = costContribCache{} // fewer rows than the box: add some
+	f := &fakeLoader{t: t, now: juneNow, sources: map[usage.Period]*usage.Source{june: manyReposSource(t, 40)}}
+	m.cfg.Load = f.load
+	press(m, "r", "4", "tab", "tab")
+	if m.focused() != panelCostRepos {
+		t.Fatalf("focus = %v, targets %v", m.focused(), m.focusTargets())
+	}
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if l := m.costsLayout(m.width, m.bodyHeight()); l.reposH != 0 {
+		t.Fatalf("the repositories still show at 80x24: %+v", l)
+	}
+	if m.focused() != panelCostItems {
+		t.Errorf("focus after the repositories hid = %v, want the breakdown", m.focused())
+	}
+	if s := screen(m); !strings.Contains(s, "┏") {
+		t.Errorf("no focused panel:\n%s", s)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	if m.focused() != panelCostRepos {
+		t.Errorf("focus did not come back: %v", m.focused())
 	}
 }
 
