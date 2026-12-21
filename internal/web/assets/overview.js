@@ -1,11 +1,12 @@
-// Overview: the month's totals, forecast and budget, and a repository
-// ranking.
+// Overview: the month's totals, forecast and budget, the daily chart, a
+// repository ranking and the selected day.
 
 import { h, t, shortDate, shown } from "./lib.js";
-import { budgetSummary, card, ranking, understated } from "./ui.js";
+import { budgetSummary, card, panel, ranking, understated } from "./ui.js";
+import { chartControls, chartTitle, dayDetails, legend, seriesChart, seriesTable } from "./series.js";
 
 export function renderOverview(ctx) {
-  const { report } = ctx;
+  const { state, report, set } = ctx;
   const sum = report.report.result.summary;
   const d = report.display;
   const cards = [card(t("summary.minutes"), shown(d.runnerMinutes), understated(sum)), card(t("summary.net"), shown(d.netCost), understated(sum))];
@@ -25,7 +26,14 @@ export function renderOverview(ctx) {
     { class: "view" },
     h("h2", { class: "visually-hidden", text: t("tab.overview") + " · " + t("header.month", { month: report.month }) }),
     h("div", { class: "cards" }, cards),
-    sum.rows === 0 ? h("p", { class: "muted", text: t("web.month_empty") }) : null,
-    ranking(ctx, 10),
+    panel(
+      chartTitle(state),
+      chartControls(ctx),
+      sum.rows === 0 ? h("p", { class: "muted", text: t("web.month_empty") }) : null,
+      seriesChart(ctx, "overview", d.days, 240, state.selectedDay, (i) => set({ selectedDay: i })),
+      legend(),
+      seriesTable(ctx, d.days),
+    ),
+    h("div", { class: "split" }, ranking(ctx, 10), dayDetails(ctx)),
   );
 }
