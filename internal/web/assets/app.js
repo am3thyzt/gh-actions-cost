@@ -31,6 +31,13 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+// Live regions announce every change, so text is set only when it differs.
+function setText(el, text) {
+  if (el.textContent !== text) {
+    el.textContent = text;
+  }
+}
 let seq = 0;
 let inflight = null;
 
@@ -147,26 +154,25 @@ function render() {
 
 function renderHeader() {
   const boot = state.boot;
-  $("title").textContent = t("web.title");
-  $("month").textContent = t("header.month", { month: state.month });
+  setText($("title"), t("web.title"));
+  setText($("month"), t("header.month", { month: state.month }));
   for (const [id, key] of [["prev", "web.month.previous"], ["next", "web.month.next"]]) {
     $(id).setAttribute("aria-label", t(key));
     $(id).title = t(key);
   }
   // Later months have not started (UTC).
   $("next").disabled = state.month >= boot.currentMonth;
-  $("refresh").textContent = t("web.refresh");
+  setText($("refresh"), t("web.refresh"));
   $("refresh").disabled = state.loading || state.refreshing;
-  $("lang-label").textContent = t("web.language");
+  setText($("lang-label"), t("web.language"));
 
-  const read = $("read");
+  let read = "";
   if (state.loading || state.refreshing) {
-    read.textContent = t("status.loading");
+    read = t("status.loading");
   } else if (state.report && state.report.fetchedAt) {
-    read.textContent = t("status.read_at", { time: clock(state.report.fetchedAt) });
-  } else {
-    read.textContent = "";
+    read = t("status.read_at", { time: clock(state.report.fetchedAt) });
   }
+  setText($("read"), read);
   const sel = $("lang");
   if (sel.options.length === 0) {
     for (const l of boot.langs) {
@@ -218,7 +224,14 @@ function renderStatus() {
       items.push(note("info", t("status.provisional")));
     }
   }
-  fill($("status"), ...items);
+  // Rebuild the list only when its text changes, so screen readers do not
+  // announce the same warnings after every click.
+  const box = $("status");
+  const key = items.map((li) => li.textContent).join("\n");
+  if (box.dataset.text !== key) {
+    box.dataset.text = key;
+    fill(box, ...items);
+  }
 }
 
 function errorHint(e) {
