@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/am3thyzt/gh-actions-cost/internal/config"
 	"github.com/am3thyzt/gh-actions-cost/internal/tui"
@@ -333,5 +334,35 @@ func TestWebStartsNothingOnBadInput(t *testing.T) {
 		if code := h.run(args...); code != exitUsage || h.clients != 0 {
 			t.Errorf("%v exit = %d", args, code)
 		}
+	}
+}
+
+// stoppedDashboard starts and then reports that it stopped on its own.
+type stoppedDashboard struct {
+	done   chan struct{}
+	closed bool
+}
+
+func (d *stoppedDashboard) Start() (string, error)      { return "http://127.0.0.1:9/", nil }
+func (d *stoppedDashboard) Done() <-chan struct{}       { return d.done }
+func (d *stoppedDashboard) Err() error                  { return errors.New("listener broke") }
+func (d *stoppedDashboard) Close(context.Context) error { d.closed = true; return nil }
+
+func TestWebStopsWaitingWhenTheServerDies(t *testing.T) {
+	h := newHarness(t)
+	h.notTTY = true
+	d := &stoppedDashboard{done: make(chan struct{})}
+	close(d.done)
+	code := run(context.Background(), []string{"--web", "--no-open"}, env{
+		stdout:       &h.stdout,
+		stderr:       &h.stderr,
+		now:          func() time.Time { return testNow },
+		configPath:   func() (string, error) { return h.configPath, nil },
+		newClient:    func() (usageClient, error) { return h.client, nil },
+		terminal:     func() bool { return false },
+		newDashboard: func(web.Config, int) dashboard { return d },
+	})
+	if code != exitError || !strings.Contains(h.stderr.String(), "the dashboard stopped: listener broke") || !d.closed {
+		t.Errorf("exit = %d, stderr = %q, closed = %v", code, h.stderr.String(), d.closed)
 	}
 }

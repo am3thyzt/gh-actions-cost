@@ -60,6 +60,14 @@ type usageClient interface {
 	Usage(ctx context.Context, p usage.Period, refresh bool) (*github.Snapshot, error)
 }
 
+// dashboard is the part of *web.Dashboard that commands use.
+type dashboard interface {
+	Start() (string, error)
+	Done() <-chan struct{}
+	Err() error
+	Close(ctx context.Context) error
+}
+
 // env holds the process dependencies, replaced in tests.
 type env struct {
 	stdout     io.Writer
@@ -74,6 +82,8 @@ type env struct {
 	// openURL opens a URL in the user's browser. The terminal UI calls it
 	// after releasing the terminal; stdout and stderr are the terminal's.
 	openURL func(url string, stdout, stderr io.Writer) error
+	// newDashboard builds the web dashboard. Nil means web.NewDashboard.
+	newDashboard func(cfg web.Config, port int) dashboard
 }
 
 // Execute runs the command with the process arguments and exits.
@@ -334,7 +344,11 @@ func runInteractive(ctx context.Context, e env, opts Options) (err error) {
 	}
 	lang := resolveLang(opts.Lang, settings)
 	load := reportLoader(e, opts, settings, client)
-	dash := web.NewDashboard(web.Config{
+	newDashboard := e.newDashboard
+	if newDashboard == nil {
+		newDashboard = func(cfg web.Config, port int) dashboard { return web.NewDashboard(cfg, port) }
+	}
+	dash := newDashboard(web.Config{
 		Lang:   lang,
 		Period: opts.Period,
 		Now:    e.now,
@@ -366,8 +380,17 @@ func runInteractive(ctx context.Context, e env, opts Options) (err error) {
 		}
 		if !opts.TUI {
 			fmt.Fprintln(e.stderr, "Serving on 127.0.0.1 only. Press Ctrl+C to stop.")
-			<-ctx.Done()
-			return nil
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-dash.Done():
+				// The server stopped on its own, for example because its
+				// listener failed. Do not keep waiting on a dead server.
+				if err := dash.Err(); err != nil {
+					return fmt.Errorf("the dashboard stopped: %w", err)
+				}
+				return errors.New("the dashboard stopped unexpectedly")
+			}
 		}
 	}
 
