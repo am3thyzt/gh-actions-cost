@@ -13,6 +13,8 @@ import (
 // Setting keys.
 const (
 	keyLang   = "lang"
+	keyPort   = "port"
+	keyNoOpen = "no-open"
 	keyBudget = "budget"
 )
 
@@ -25,6 +27,9 @@ user configuration directory. Only these commands write the file.
 
 Keys:
   lang     interface language, en or ja (shared by all accounts)
+  port     web dashboard port, 0-65535; 0 lets the OS choose (shared)
+  no-open  true to print the dashboard URL instead of opening a browser
+           (shared)
   budget   local monthly target in USD for the active GitHub host and user
 
 Explicit flags override saved values for one run. Exports ignore saved
@@ -37,7 +42,7 @@ GitHub budgets. No credentials or usage reports are stored.`,
 		&cobra.Command{
 			Use:     "set KEY VALUE",
 			Short:   "Save a setting",
-			Example: "  gh actions-cost config set lang ja\n  gh actions-cost config set budget 25.50",
+			Example: "  gh actions-cost config set lang ja\n  gh actions-cost config set port 9876\n  gh actions-cost config set no-open true\n  gh actions-cost config set budget 25.50",
 			Args:    exactArgs(2),
 			RunE: func(c *cobra.Command, args []string) error {
 				return configSet(c.Context(), e, args[0], args[1])
@@ -53,7 +58,7 @@ GitHub budgets. No credentials or usage reports are stored.`,
 		},
 		&cobra.Command{
 			Use:   "list",
-			Short: "Print the language and the active account's budget",
+			Short: "Print the saved global settings and the active account's budget",
 			Args:  noArgs,
 			RunE: func(c *cobra.Command, _ []string) error {
 				return configList(c.Context(), e)
@@ -61,7 +66,7 @@ GitHub budgets. No credentials or usage reports are stored.`,
 		},
 		&cobra.Command{
 			Use:   "unset KEY",
-			Short: "Remove the language or the active account's budget",
+			Short: "Remove a global setting or the active account's budget",
 			Args:  exactArgs(1),
 			RunE: func(c *cobra.Command, args []string) error {
 				return configUnset(c.Context(), e, args[0])
@@ -83,8 +88,9 @@ GitHub budgets. No credentials or usage reports are stored.`,
 		&cobra.Command{
 			Use:   "reset",
 			Short: "Delete all saved settings, including every account's budget",
-			Long: `Delete the settings file. This clears the language and the budgets of all
-accounts and hosts, not only the active one. Run it before uninstalling to
+			Long: `Delete the settings file. This clears the language, the dashboard port and
+browser choice, and the budgets of all accounts and hosts, not only the
+active one. Run it before uninstalling to
 remove saved settings.`,
 			Args: noArgs,
 			RunE: func(c *cobra.Command, _ []string) error {
@@ -118,10 +124,11 @@ func exactArgs(n int) cobra.PositionalArgs {
 }
 
 func checkKey(key string) error {
-	if key != keyLang && key != keyBudget {
-		return usageErrorf("unknown key %q: use lang or budget", key)
+	switch key {
+	case keyLang, keyPort, keyNoOpen, keyBudget:
+		return nil
 	}
-	return nil
+	return usageErrorf("unknown key %q: use lang, port, no-open or budget", key)
 }
 
 func store(e env) (config.Store, error) {
@@ -153,11 +160,27 @@ func configSet(ctx context.Context, e env, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if key == keyLang {
+	switch key {
+	case keyLang:
 		if _, err := config.ParseLang(value); err != nil {
 			return usageError{err}
 		}
 		return st.Update(func(s *config.Settings) error { return s.SetLang(value) })
+	case keyPort:
+		port, err := config.ParsePort(value)
+		if err != nil {
+			return usageError{err}
+		}
+		return st.Update(func(s *config.Settings) error { return s.SetPort(port) })
+	case keyNoOpen:
+		noOpen, err := config.ParseBool(value)
+		if err != nil {
+			return usageError{err}
+		}
+		return st.Update(func(s *config.Settings) error {
+			s.SetNoOpen(noOpen)
+			return nil
+		})
 	}
 	usd, err := config.ParseBudget(value)
 	if err != nil {
@@ -189,12 +212,27 @@ func configGet(ctx context.Context, e env, key string) error {
 	if err != nil {
 		return err
 	}
-	if key == keyLang {
+	switch key {
+	case keyLang:
 		l, ok := s.Lang()
 		if !ok {
 			return fmt.Errorf("lang is %w (default %s)", errNotSet, config.DefaultLang)
 		}
 		fmt.Fprintln(e.stdout, l)
+		return nil
+	case keyPort:
+		port, ok := s.Port()
+		if !ok {
+			return fmt.Errorf("port is %w (default 0, the OS chooses)", errNotSet)
+		}
+		fmt.Fprintln(e.stdout, port)
+		return nil
+	case keyNoOpen:
+		noOpen, ok := s.NoOpen()
+		if !ok {
+			return fmt.Errorf("no-open is %w (default false)", errNotSet)
+		}
+		fmt.Fprintln(e.stdout, noOpen)
 		return nil
 	}
 	if !s.HasBudgets() {
@@ -224,6 +262,12 @@ func configList(ctx context.Context, e env) error {
 	if l, ok := s.Lang(); ok {
 		fmt.Fprintf(e.stdout, "%s=%s\n", keyLang, l)
 	}
+	if port, ok := s.Port(); ok {
+		fmt.Fprintf(e.stdout, "%s=%d\n", keyPort, port)
+	}
+	if noOpen, ok := s.NoOpen(); ok {
+		fmt.Fprintf(e.stdout, "%s=%t\n", keyNoOpen, noOpen)
+	}
 	if !s.HasBudgets() {
 		return nil
 	}
@@ -245,9 +289,17 @@ func configUnset(ctx context.Context, e env, key string) error {
 	if err != nil {
 		return err
 	}
-	if key == keyLang {
+	switch key {
+	case keyLang, keyPort, keyNoOpen:
 		return st.Update(func(s *config.Settings) error {
-			s.UnsetLang()
+			switch key {
+			case keyLang:
+				s.UnsetLang()
+			case keyPort:
+				s.UnsetPort()
+			case keyNoOpen:
+				s.UnsetNoOpen()
+			}
 			return nil
 		})
 	}

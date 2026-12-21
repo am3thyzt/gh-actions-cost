@@ -162,3 +162,74 @@ func TestConfigInvalidFileIsKept(t *testing.T) {
 	h.ok("config", "reset")
 	h.noFile()
 }
+
+func TestConfigDashboardSettingsNeedNoAuth(t *testing.T) {
+	h := newHarness(t)
+	for _, key := range []string{"port", "no-open"} {
+		if code := h.run("config", "get", key); code != exitError || !strings.Contains(h.stderr.String(), "not set") {
+			t.Errorf("get unset %s exit = %d, stderr = %q", key, code, h.stderr.String())
+		}
+		h.ok("config", "unset", key)
+	}
+	h.noFile()
+
+	h.ok("config", "set", "port", "9876")
+	h.ok("config", "set", "no-open", "true")
+	if got := h.ok("config", "get", "port"); got != "9876\n" {
+		t.Errorf("get port = %q", got)
+	}
+	if got := h.ok("config", "get", "no-open"); got != "true\n" {
+		t.Errorf("get no-open = %q", got)
+	}
+	h.ok("config", "set", "lang", "ja")
+	if got := h.ok("config", "list"); got != "lang=ja\nport=9876\nno-open=true\n" {
+		t.Errorf("list = %q", got)
+	}
+
+	// Zero and false are saved explicitly and listed.
+	h.ok("config", "set", "port", "0")
+	h.ok("config", "set", "no-open", "false")
+	if got := h.ok("config", "list"); got != "lang=ja\nport=0\nno-open=false\n" {
+		t.Errorf("list with zero and false = %q", got)
+	}
+
+	h.ok("config", "unset", "port")
+	h.ok("config", "unset", "no-open")
+	if got := h.ok("config", "list"); got != "lang=ja\n" {
+		t.Errorf("list after unset = %q", got)
+	}
+	if h.clients != 0 {
+		t.Errorf("dashboard settings created %d API clients", h.clients)
+	}
+}
+
+func TestConfigDashboardSettingsValidation(t *testing.T) {
+	h := newHarness(t)
+	for _, args := range [][]string{
+		{"config", "set", "port", "65536"},
+		{"config", "set", "port", "-1"},
+		{"config", "set", "port", "080"},
+		{"config", "set", "port", "http"},
+		{"config", "set", "no-open", "yes"},
+		{"config", "set", "no-open", "1"},
+		{"config", "set", "theme", "dark"},
+		{"config", "get", "theme"},
+		{"config", "unset", "theme"},
+	} {
+		if code := h.run(args...); code != exitUsage {
+			t.Errorf("%v exit = %d, want %d", args, code, exitUsage)
+		}
+	}
+	h.noFile()
+}
+
+func TestConfigResetClearsDashboardSettings(t *testing.T) {
+	h := newHarness(t)
+	h.ok("config", "set", "port", "9876")
+	h.ok("config", "set", "no-open", "true")
+	h.ok("config", "reset")
+	h.noFile()
+	if got := h.ok("config", "list"); got != "" {
+		t.Errorf("list after reset = %q", got)
+	}
+}

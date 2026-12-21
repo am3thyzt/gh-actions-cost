@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 )
@@ -45,4 +46,37 @@ func ParseBudget(s string) (usage.Decimal, error) {
 		return usage.Decimal{}, fmt.Errorf("invalid budget %q", s)
 	}
 	return d, nil
+}
+
+// MaxPort is the highest TCP port.
+const MaxPort = 65535
+
+// portPattern accepts a decimal port without signs, spaces or leading zeros.
+var portPattern = regexp.MustCompile(`^(?:0|[1-9][0-9]{0,4})$`)
+
+// ParsePort parses a dashboard port. Zero lets the OS choose a free port.
+func ParsePort(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if !portPattern.MatchString(s) || err != nil || checkPort(n) != nil {
+		return 0, fmt.Errorf("invalid port %q: use 0-%d, where 0 lets the OS choose", s, MaxPort)
+	}
+	return n, nil
+}
+
+func checkPort(n int) error {
+	if n < 0 || n > MaxPort {
+		return fmt.Errorf("invalid port %d: use 0-%d, where 0 lets the OS choose", n, MaxPort)
+	}
+	return nil
+}
+
+// ParseBool parses an on/off setting. It accepts only "true" and "false".
+func ParseBool(s string) (bool, error) {
+	switch s {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	}
+	return false, fmt.Errorf("invalid value %q: use true or false", s)
 }

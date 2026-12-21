@@ -53,17 +53,18 @@ Reject invalid values before API access. Send errors to stderr and exit nonzero:
 
 ## Local settings
 
-Run `gh actions-cost config` with one of the following commands. KEY is `lang` or `budget`. Language is global. A budget belongs to the active host and numeric GitHub user ID.
+Run `gh actions-cost config` with one of the following commands. KEY is `lang`, `port`, `no-open` or `budget`. Language, port and no-open are global. A budget belongs to the active host and numeric GitHub user ID.
 
 | Command | Effect |
 | --- | --- |
 | `set lang ja`, `set budget 25` | Save one value using the corresponding flag's validation rules. |
-| `get KEY`, `list` | Inspect one setting or the global language and current account's budget. |
-| `unset KEY` | Remove the saved language or the active account's budget. |
+| `set port 9876`, `set no-open true` | Save the dashboard port (0–65535, 0 lets the OS choose) or whether to print its URL instead of opening a browser (`true` or `false`). |
+| `get KEY`, `list` | Inspect one setting or the saved global settings and current account's budget. |
+| `unset KEY` | Remove a saved global setting or the active account's budget. |
 | `path` | Print the configuration path. |
 | `reset` | Clear all saved settings, including other accounts' targets. |
 
-Explicit flags override saved settings for one invocation, including `--budget 0`. Defaults are English and no target. Exports ignore saved budgets. An explicit `--budget` still conflicts with `--format`.
+Explicit flags override saved settings for one invocation, including `--budget 0`, `--port 0` and `--no-open=false`. Defaults are English, port 0, opening a browser and no target. Exports ignore saved budgets. An explicit `--budget` still conflicts with `--format`.
 
 Only explicit configuration changes write to `gh-actions-cost/config.json` under the OS user configuration directory. Installation, normal use and web language changes create no file. Keep this versioned file separate from GitHub CLI settings. Never store credentials or usage reports. To remove settings before uninstalling, run `gh actions-cost config reset`.
 
