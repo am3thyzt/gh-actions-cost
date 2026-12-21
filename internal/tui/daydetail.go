@@ -82,10 +82,11 @@ func (l detailLayout) partRows() int {
 
 // layoutDetail lays out a detail in w×h whose list needs listNeed rows and
 // whose breakdown needs partNeed rows for its largest selection, 0 for
-// none. The full summary has full lines and the compact one short lines;
+// none, and partW columns to show its values whole. The breakdown goes
+// beside the summary and the list only when it keeps partW columns there. The full summary has full lines and the compact one short lines;
 // short terminals cut the compact one further. The list keeps at least a
 // row, and the breakdown follows it when rows remain.
-func layoutDetail(w, h, listNeed, partNeed, full, short int) detailLayout {
+func layoutDetail(w, h, listNeed, partNeed, partW, full, short int) detailLayout {
 	listNeed = max(1, listNeed)
 	listMin := 1 + 2 + 1 // a border, the header and a row
 	listComfort := min(listNeed, 3) + 3
@@ -93,8 +94,8 @@ func layoutDetail(w, h, listNeed, partNeed, full, short int) detailLayout {
 	if partNeed > 0 {
 		partMin = 4
 	}
-	if w >= detailWideMin+detailPartMinW && partNeed > 0 {
-		l := detailLayout{wide: true, leftW: clamp(w*2/5, detailWideMin, w-detailPartMinW), partHeader: true}
+	if w >= detailWideMin+max(detailPartMinW, partW) && partNeed > 0 {
+		l := detailLayout{wide: true, leftW: clamp(w*2/5, detailWideMin, w-max(detailPartMinW, partW)), partHeader: true}
 		l.sumLines = 1
 		for _, n := range []int{full, short, 2} {
 			if h-(n+2) >= listComfort {
@@ -154,10 +155,34 @@ func layoutDetail(w, h, listNeed, partNeed, full, short int) detailLayout {
 }
 
 // dayLayout lays out the open day detail in w×h. Sizes depend on the day's
-// repositories and on the most SKUs any of them has, not on the selected
-// repository, so the panels stay put while it moves.
+// repositories, on the most SKUs any of them has and on the widest values
+// of the day's SKUs, not on the selected repository, so the panels stay
+// put while it moves.
 func (m *Model) dayLayout(w, h int) detailLayout {
-	return layoutDetail(w, h, m.detailLen(), m.busiestRepoSKUs(m.selectedDay()), dayCompareFull, dayCompareShort)
+	i := m.selectedDay()
+	groups := m.dayGroups(i)
+	rows := make([]*usage.Group, len(groups))
+	for j := range groups {
+		rows[j] = &groups[j]
+	}
+	_, qtys, amounts := m.skuCells(rows)
+	return layoutDetail(w, h, m.detailLen(), m.busiestRepoSKUs(i), amountTableW(qtys, amounts), dayCompareFull, dayCompareShort)
+}
+
+// skuCells returns the SKU, quantity with its unit, gross cost, discounts
+// and net cost of rows, each list starting with its header.
+func (m *Model) skuCells(rows []*usage.Group) (names, qtys []string, amounts [3][]string) {
+	names = []string{m.cat.T("column.sku")}
+	qtys = []string{m.cat.T("column.quantity")}
+	amounts = [3][]string{{m.cat.T("column.gross")}, {m.cat.T("column.discounts")}, {m.cat.T("column.net")}}
+	for _, g := range rows {
+		names = append(names, sanitize(g.SKU))
+		qtys = append(qtys, m.measure(g.Quantity, i18n.Number)+" "+sanitize(g.Unit))
+		for j, v := range []usage.Measure{g.Gross, g.Discount, g.Net} {
+			amounts[j] = append(amounts[j], m.usd(v))
+		}
+	}
+	return names, qtys, amounts
 }
 
 // dayDetailBody draws the day comparison, the day's repositories and the
@@ -170,7 +195,7 @@ func (m *Model) dayDetailBody(w, h int) []string {
 		leftW = l.leftW
 	}
 	var left []string
-	sum := m.dayCompareLines(i, l.sumLines, leftW-4)
+	sum := m.dayCompareLines(i, l.sumLines)
 	if !l.merged {
 		left = box(m.cat.T("detail.compare_title"), sum, leftW)
 		sum = nil
@@ -243,16 +268,7 @@ func (m *Model) daySKUsBox(l detailLayout, w int) []string {
 		return nil
 	}
 	rows := m.detailSKURows()
-	names := []string{m.cat.T("column.sku")}
-	qtys := []string{m.cat.T("column.quantity")}
-	amounts := [3][]string{{m.cat.T("column.gross")}, {m.cat.T("column.discounts")}, {m.cat.T("column.net")}}
-	for _, g := range rows {
-		names = append(names, sanitize(g.SKU))
-		qtys = append(qtys, m.measure(g.Quantity, i18n.Number)+" "+sanitize(g.Unit))
-		for j, v := range []usage.Measure{g.Gross, g.Discount, g.Net} {
-			amounts[j] = append(amounts[j], m.usd(v))
-		}
-	}
+	names, qtys, amounts := m.skuCells(rows)
 	itemW, qtyW, amtW := amountColumns(w-4, names, qtys, amounts)
 	cells := func(i int) string {
 		s := padRight(names[i], itemW) + " " + padLeft(qtys[i], qtyW)
@@ -304,13 +320,13 @@ func toDate(r *usage.Report, i int) usage.Totals {
 }
 
 // dayCompareLines compares day index i with the month to date through it,
-// in UTC days, in at most n lines of w columns: a line with the date, the
+// in UTC days, in at most n lines: a line with the date, the
 // weekday, the day's state and its number of repositories, then a table of
 // runner minutes, net cost, gross cost and discounts with a row for the day,
 // labeled with its date and weekday, and one for the month to date. Short
 // terminals drop the first line, then the month to date. A day that has not
 // started has only the first line.
-func (m *Model) dayCompareLines(i, n, w int) []string {
+func (m *Model) dayCompareLines(i, n int) []string {
 	r := m.report()
 	d := &r.Days[i]
 	head := bold(m.dayLabel(d.Date))

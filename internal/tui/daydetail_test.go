@@ -74,7 +74,7 @@ func TestLayoutDetailFits(t *testing.T) {
 		for h := 7; h <= 70; h++ {
 			for _, listNeed := range []int{0, 1, 3, 25} {
 				for _, partNeed := range []int{0, 1, 2, 8, 30} {
-					l := layoutDetail(w, h, listNeed, partNeed, dayCompareFull, dayCompareShort)
+					l := layoutDetail(w, h, listNeed, partNeed, 0, dayCompareFull, dayCompareShort)
 					name := fmt.Sprintf("%dx%d list %d part %d: %+v", w, h, listNeed, partNeed, l)
 					used := l.sumH() + l.listH
 					if !l.wide {
@@ -398,6 +398,53 @@ func TestDayDetailMarksPartialDays(t *testing.T) {
 		mtd := rowWith(s, "Month to date")
 		if strings.Contains(day, " !") != c.dayMarked || strings.Contains(mtd, " !") != (c.day >= 3) {
 			t.Errorf("Jun %d: day %q, to date %q", c.day, day, mtd)
+		}
+	}
+}
+
+// SKU quantities keep their whole unit whenever the breakdown is shown,
+// beside the repositories or below them, with long SKU names too: a name
+// is shortened before a quantity.
+func TestDayDetailSKUsKeepWholeQuantities(t *testing.T) {
+	cases := map[string][][]string{
+		"octo-test/mixed": {{"actions_linux", "50 Minutes"}, {"actions_windows", "10 Minutes"}, {"actions_storage", "100 GigabyteHours"}},
+		"octo-test/" + strings.Repeat("long-name-", 8) + "end": {{"actions_very", "3 Minutes"}},
+	}
+	for _, lang := range i18n.Langs() {
+		for _, size := range [][2]int{{120, 36}, {124, 36}, {133, 36}, {138, 36}, {160, 48}, {220, 70}, {80, 24}, {60, 15}} {
+			for repo, rows := range cases {
+				m, f := newTestModel(t, lang, size[0], size[1])
+				f.sources[june] = skuSource(t, 3)
+				press(m, "r")
+				openDay(m, 4)
+				selectDetailRepo(t, m, repo)
+				s := screen(m)
+				if m.dayLayout(m.width, m.bodyHeight()).partRows() < len(rows) {
+					continue // the rows scroll; the shown ones are checked elsewhere
+				}
+				for _, r := range rows {
+					if !strings.Contains(s, " "+r[1]+" ") {
+						t.Errorf("%s %v %s: the %s row lacks %q:\n%s", lang, size, repo, r[0], r[1], s)
+					}
+				}
+			}
+		}
+	}
+}
+
+// amountColumns gives a quantity its whole width before an item its whole
+// name, down to ten columns for the item.
+func TestAmountColumnsKeepQuantities(t *testing.T) {
+	names := []string{"Item", "actions_" + strings.Repeat("very_long_sku_", 4)}
+	qtys := []string{"Quantity", "100 GigabyteHours"}
+	amounts := [3][]string{{"Gross", "$0.03"}, {"Discounts", "$0.00"}, {"Net cost", "$0.03"}}
+	for inner := amountTableW(qtys, amounts) - 4; inner <= 120; inner++ {
+		itemW, qtyW, amtW := amountColumns(inner, names, qtys, amounts)
+		if qtyW < width(qtys[1]) || itemW < 10 {
+			t.Errorf("inner %d: item %d, quantity %d", inner, itemW, qtyW)
+		}
+		if used := 1 + itemW + 1 + qtyW + 3 + amtW[0] + amtW[1] + amtW[2] + 2; used > inner {
+			t.Errorf("inner %d: row of %d columns", inner, used)
 		}
 	}
 }

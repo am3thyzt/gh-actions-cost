@@ -128,7 +128,8 @@ func centered(lines []string, w, h int) []string {
 // Amounts are colNum columns wide when every item and quantity still
 // fits, else narrower down to their widest value, so narrow terminals
 // never cut the net cost. Item and quantity share the rest, each up to its
-// widest value, so short labels do not push the amounts away. Widths come
+// widest value, so short labels do not push the amounts away; the item
+// gives way first. Widths come
 // from every row, so they stay put while a table scrolls.
 func amountColumns(inner int, names, qtys []string, amounts [3][]string) (itemW, qtyW int, amtW [3]int) {
 	inner -= 1 + 2 // cursor, incomplete mark
@@ -144,8 +145,20 @@ func amountColumns(inner int, names, qtys []string, amounts [3][]string) (itemW,
 			break
 		}
 	}
+	// A quantity keeps its whole unit before an item keeps its whole name:
+	// the item is shortened first, down to ten columns.
 	avail := inner - used - 1
-	itemW = nameWidth(names, 10, max(10, avail-8))
-	qtyW = max(1, min(nameWidth(qtys, 8, 1<<20), avail-itemW))
+	qtyW = max(1, min(nameWidth(qtys, 8, 1<<20), avail-10))
+	itemW = nameWidth(names, 10, max(10, avail-qtyW))
 	return itemW, qtyW, amtW
+}
+
+// amountTableW is the narrowest box that shows every quantity whole, with
+// items of at least ten columns and amounts as wide as their widest value.
+func amountTableW(qtys []string, amounts [3][]string) int {
+	w := 4 + 3 + 10 + 1 + nameWidth(qtys, 8, 1<<20)
+	for j := range amounts {
+		w += 1 + nameWidth(amounts[j], 1, 1<<20)
+	}
+	return w
 }
