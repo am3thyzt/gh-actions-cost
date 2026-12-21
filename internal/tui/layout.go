@@ -1,0 +1,121 @@
+package tui
+
+import "strings"
+
+// Layout thresholds, in terminal columns and rows. Widths and heights are
+// considered independently: a wide but short terminal puts panels side by
+// side, while a narrow but tall one stacks them and gives the extra rows to
+// charts and lists.
+const (
+	// minWidth and minHeight are the smallest terminal that shows the
+	// views. Below it the UI only asks for a larger window.
+	minWidth  = 60
+	minHeight = 12
+	// wideWidth puts the Overview summary beside the top repositories.
+	wideWidth = 100
+	// besideWidth puts a chart beside its list when the body is shorter
+	// than tallBody, so both keep the full height.
+	besideWidth = 120
+	tallBody    = 18
+	// shortHeight limits warnings to one line, so short terminals keep
+	// their rows for totals.
+	shortHeight = 20
+)
+
+// Smallest useful panels: a chart needs a border, one row of bars and an
+// axis; a list needs a border, a header and one row.
+const (
+	chartBoxMin = 4
+	listBoxMin  = 4
+	// chartComfort is a chart box with seven rows of bars, enough to read
+	// the shape of a month.
+	chartComfort = 10
+)
+
+// chartBarRows returns the rows of bars in a chart box of total height h.
+func chartBarRows(h int) int { return max(1, h-3) }
+
+// split divides h rows between a chart box and a list box whose content,
+// a header and its rows, needs need rows. The chart gets about two fifths
+// and every row the list cannot use, so short tables are not stretched.
+// When the whole list fits beside a chart of chartComfort rows, the list
+// gets all its rows. When h cannot hold both, the list keeps every row: it
+// carries the values, and the chart only draws them.
+func split(h, need int) (chart, list int) {
+	if h < chartBoxMin+listBoxMin {
+		return 0, h
+	}
+	chart = max(chartBoxMin, h*2/5)
+	if full := h - need - 2; full >= min(chart, chartComfort) {
+		chart = full
+	}
+	chart = min(chart, h-listBoxMin)
+	return chart, h - chart
+}
+
+// pair is a chart and a list shown together, either stacked or side by
+// side. Heights and widths are total panel sizes including borders.
+type pair struct {
+	beside        bool
+	chartW, listW int
+	chartH, listH int
+}
+
+// pairLayout lays out a chart and a list of need content rows, a header
+// and days, in w×h. listW is the width the list needs. A chart goes beside
+// it only when the body is short and the chart keeps a column per day.
+func pairLayout(w, h, need, listW int) pair {
+	if w >= besideWidth && h < tallBody && w-listW-4 >= need-1 {
+		return pair{beside: true, chartW: w - listW, listW: listW, chartH: h, listH: h}
+	}
+	c, l := split(h, need)
+	return pair{chartW: w, listW: w, chartH: c, listH: l}
+}
+
+// listRows returns the visible rows of a list box of total height h with
+// a header line and extra lines of its own.
+func listRows(h, extra int) int {
+	return max(1, h-2-1-extra)
+}
+
+// beside joins two panels into one block. The left panel is lw columns
+// wide; the shorter panel is padded with blank lines.
+func beside(left, right []string, lw int) []string {
+	n := max(len(left), len(right))
+	out := make([]string, n)
+	for i := range out {
+		var l, r string
+		if i < len(left) {
+			l = left[i]
+		}
+		if i < len(right) {
+			r = right[i]
+		}
+		out[i] = fit(l, lw) + r
+	}
+	return out
+}
+
+// nameWidth returns the width of a name column: the widest name, at least
+// lo and at most hi columns. Numeric columns then stay next to the names
+// instead of moving to the far edge of a wide terminal.
+func nameWidth(names []string, lo, hi int) int {
+	w := lo
+	for _, n := range names {
+		w = max(w, width(n))
+	}
+	return max(1, min(w, hi))
+}
+
+// centered places plain lines in the middle of a w×h area.
+func centered(lines []string, w, h int) []string {
+	top := max(0, (h-len(lines))/2)
+	out := make([]string, 0, top+len(lines))
+	for range top {
+		out = append(out, "")
+	}
+	for _, l := range lines {
+		out = append(out, strings.Repeat(" ", max(0, (w-width(l))/2))+l)
+	}
+	return out
+}
