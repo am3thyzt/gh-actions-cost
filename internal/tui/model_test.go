@@ -360,7 +360,7 @@ func TestResizeKeepsSelectionVisible(t *testing.T) {
 	if c := m.days.cursor; c < m.days.offset || c >= m.days.offset+rows {
 		t.Errorf("cursor %d outside %d+%d", c, m.days.offset, rows)
 	}
-	if !strings.Contains(screen(m), "›Jun 1") {
+	if !strings.Contains(screen(m), "›Mon, Jun 1") {
 		t.Errorf("selected row not drawn:\n%s", screen(m))
 	}
 }

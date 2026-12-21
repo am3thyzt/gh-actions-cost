@@ -164,7 +164,7 @@ func TestDayStatesInDaily(t *testing.T) {
 	m, _ := newTestModel(t, "en", 120, 36)
 	press(m, "2")
 	s := screen(m)
-	for _, want := range []string{"Jun 10               90        $0.54  today, provisional", "Jun 11                                not started", "Jun 8                 0        $0.00  no usage"} {
+	for _, want := range []string{"Wed, Jun 10      90             860    $0.54       $5.28  today, provisional", "Thu, Jun 11                                               not started", "Mon, Jun 8        0             570    $0.00       $3.54  no usage"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("Daily lacks %q:\n%s", want, s)
 		}
