@@ -2,16 +2,64 @@
 
 [日本語](../ja/architecture.md)
 
-Where things live. `cmd/`, `internal/config`, `internal/github`, `internal/usage`, `internal/output`, `internal/i18n`, `internal/tui` and `internal/web` exist.
+## Package dependencies
 
-## Bird's eye view
+`main` calls `cmd.Execute()`. The command creates the GitHub client, reads settings and supplies a shared monthly loader to both views. Only `cmd` imports `github`, `config`, `tui` and `web` in production.
+
+Each arrow means **may directly import**. Labels omit `internal/`. The diagram shows packages in this module.
+
+```mermaid
+flowchart TD
+    entry["main"] --> cmd["cmd"]
+    cmd --> config["config"]
+    cmd --> gh["github"]
+    cmd --> tui["tui"]
+    cmd --> web["web"]
+    cmd --> output["output"]
+    cmd --> usage["usage"]
+    web --> output
+    web --> i18n["i18n"]
+    tui --> i18n
+    config --> usage
+    gh --> usage
+    tui --> usage
+    web --> usage
+    i18n --> usage
+    output --> usage
+```
+
+- **Calculation.** `usage` depends only on the standard library. Keep aggregation independent of network requests, files and display formats.
+- **Presentation.** Both views use `i18n` for localized text. Web reuses the `output.Document` export schema and adds display data. CLI exports go through `cmd → output` and exclude budget targets.
+- **Failures.** `cmd` maps GitHub authentication and access errors to `web.LoadError` for both failed reads and stale snapshots. Web decides how to respond over HTTP. The TUI receives the original error.
+
+### Checking a change
+
+Run `go test . -run '^TestArchitecture$'` or the full `go test ./...` suite. [arch_test.go](../../arch_test.go) checks direct Go imports, including platform-specific files. Tests follow the same rules with one exception. `internal/web/compare_test.go` may import TUI and Bubble Tea to compare rendered views.
+
+For a new package or import outside the standard library, review the direction first. Update the allowlist and both architecture guides together. Cobra belongs to `cmd`, Bubble Tea to `tui`, and go-gh to `github` (API and authentication) and `cmd` (browser and terminal).
+
+## Loading a month
 
 Resolve the active account through go-gh and fetch the selected UTC month from the [personal usage report](billing.md). A complete single-page response takes two cold requests including identity. An uncached month costs one more. Filter dates, repositories and metrics locally.
 
-```text
-internal/github → monthly usage rows → internal/usage → Actions report
-                                                           ├─ internal/output (JSON, CSV)
-                                                           └─ TUI and web (+ optional local budget)
+```mermaid
+sequenceDiagram
+    participant UI as TUI / Web
+    participant C as cmd
+    participant G as github
+    participant API as GitHub API
+    participant U as usage
+    UI->>C: Load(month, refresh)
+    C->>G: Client.Usage
+    opt Cache miss, expiry or refresh
+        G->>API: Read usage with ETag if available
+        API-->>G: Monthly rows or 304
+    end
+    G-->>C: Snapshot
+    C->>U: Build(period, fetchedAt, source)
+    U-->>C: Report
+    C-->>UI: Report + optional budget target
+    UI->>UI: Select day, sort, switch metric
 ```
 
 Keep snapshots in memory by host, account and UTC month. Revalidate with the stored ETag on refresh. Reuse the same snapshot on HTTP 304. Never show another account's or month's snapshot on failure. A 403 or 404 alone cannot diagnose missing permissions. Check rate limits and accepted OAuth scopes before suggesting manual reauthorization.
