@@ -254,7 +254,7 @@ func TestPlotDateAxis(t *testing.T) {
 				if cols.x(n-1)+cols.bw != pw {
 					t.Errorf("%s: last day ends at %d of %d", name, cols.x(n-1)+cols.bw, pw)
 				}
-				axis := dateLabels(ps, cols, sel)
+				axis := dateLabels(ps, cols, sel, false)
 				prevEnd, prevDay := -2, 0
 				sorted := append([]dateLabel(nil), axis.labels...)
 				sortLabels(sorted)
@@ -673,6 +673,45 @@ func TestTrendTitleKeepsTheSelectedValue(t *testing.T) {
 			want := m.cat.T("chart.selected", "date", m.cat.Date(sel), "value", "")
 			if !strings.Contains(box[0], want) || !strings.Contains(box[0], "octo-test/a-") {
 				t.Errorf("%s %d columns: title %q lacks %q or the name", lang, w, box[0], want)
+			}
+		}
+	}
+}
+
+// The provisional day's ~ stays visible on the last day of the month,
+// whatever marker the day has, for bars and lines, with and without an
+// axis line and at one or two columns a day, selected or not.
+func TestProvisionalLastDayStaysMarked(t *testing.T) {
+	type state struct {
+		name string
+		set  func(p *point)
+	}
+	states := []state{
+		{"value", func(p *point) {}},
+		{"no rows", func(p *point) { p.value, p.empty, p.zero = usage.Measure{}, true, false }},
+		{"zero", func(p *point) { p.value, p.zero = usage.Measure{}, true }},
+		{"unknown", func(p *point) { p.value, p.zero = usage.Measure{Unknown: true}, false }},
+	}
+	for _, n := range []int{30, 31} {
+		for _, st := range states {
+			for _, line := range []bool{false, true} {
+				for _, h := range []int{2, 6} {
+					for _, perDay := range []int{1, 2} {
+						for _, sel := range []int{n - 1, n - 2, 0} {
+							ps := days(t, n, func(i int) string { return strconv.Itoa(i + 1) })
+							st.set(&ps[n-1])
+							ps[n-1].provisional = true
+							spec := chartSpec{points: ps, sel: sel, line: line, unit: " min"}
+							w := n*perDay + 10 // the value axis takes up to 10 columns
+							lines, compact := plot(spec, w, h)
+							tail := stripStyles(strings.Join(lines[len(lines)-min(2, len(lines)):], "\n"))
+							if compact || !strings.ContainsRune(tail, markProvisional) {
+								t.Errorf("%d days, %s, line %t, height %d, %d col/day, sel %d: no ~ (compact %t):\n%s",
+									n, st.name, line, h, perDay, sel+1, compact, stripStyles(strings.Join(lines, "\n")))
+							}
+						}
+					}
+				}
 			}
 		}
 	}

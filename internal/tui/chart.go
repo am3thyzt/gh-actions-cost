@@ -290,10 +290,7 @@ func plot(spec chartSpec, w, h int) (lines []string, compact bool) {
 		}
 		lines = append(lines, prefix+g.line(r))
 	}
-	labels := dateLabels(spec.points, cols, spec.sel)
-	if !rule {
-		labels.provisional = provisionalColumns(spec.points, cols) // no axis line to mark it on
-	}
+	labels := dateLabels(spec.points, cols, spec.sel, !rule) // without an axis line, ~ goes on the date line
 	if rule {
 		lines = append(lines, axisLine(spec, cols, labels, zero, yw, compact))
 	}
@@ -489,16 +486,23 @@ func axisLine(spec chartSpec, cols dayColumns, labels dateAxis, zero string, yw 
 		if !p.provisional {
 			continue
 		}
-		from, to := cols.x(i), cols.x(i)+cols.bw
-		if spec.line {
-			from, to = c, c+1
-			if marked {
-				from, to = c+1, c+2
+		if !spec.line {
+			for x := cols.x(i); x < cols.x(i)+cols.bw; x++ {
+				put(x, markProvisional, axisShown)
 			}
+			continue
 		}
-		for x := from; x < to; x++ {
-			put(x, markProvisional, axisShown)
+		if !marked {
+			put(c, markProvisional, axisShown)
+			continue
 		}
+		// Beside the day's marker: right of it, or left of it at the right
+		// edge or where the next day has a marker of its own.
+		at := c + 1
+		if at >= len(line) || style[at] != axisRule && c > 0 && style[c-1] == axisRule {
+			at = c - 1
+		}
+		put(at, markProvisional, axisShown)
 	}
 	var b strings.Builder
 	for start := 0; start < len(line); {
@@ -535,25 +539,16 @@ type dateAxis struct {
 	w           int
 	labels      []dateLabel
 	caret       int   // column of the caret, or -1
-	provisional []int // columns to mark as provisional where they are free
-}
-
-// provisionalColumns returns the center column of each provisional day.
-func provisionalColumns(ps []point, cols dayColumns) []int {
-	var out []int
-	for i, p := range ps {
-		if p.started && p.provisional {
-			out = append(out, cols.center(i))
-		}
-	}
-	return out
+	provisional []int // columns of the provisional day's ~
 }
 
 // dateLabels picks the day numbers to label in the plot of cols: the
 // first and last day and every day, every second, fifth or tenth day,
 // whichever is the densest whose labels stay a column apart. Labels that
-// would touch the caret or another label are left out.
-func dateLabels(ps []point, cols dayColumns, sel int) dateAxis {
+// would touch the caret or another label are left out. With provisional,
+// the provisional day's ~ also goes on the line, under the day or beside
+// the caret, before any label, so it is never crowded out.
+func dateLabels(ps []point, cols dayColumns, sel int, provisional bool) dateAxis {
 	a := dateAxis{w: cols.w, caret: -1}
 	used := make([]bool, cols.w+1)
 	free := func(from, to int) bool {
@@ -576,6 +571,19 @@ func dateLabels(ps []point, cols dayColumns, sel int) dateAxis {
 		a.caret = cols.center(sel)
 		if a.caret < cols.w {
 			take(a.caret, a.caret+1)
+		}
+	}
+	for i, p := range ps {
+		if !provisional || !p.started || !p.provisional {
+			continue
+		}
+		c := cols.center(i)
+		for _, at := range []int{c, c + 1, c - 1} {
+			if at >= 0 && at < cols.w && !used[at] {
+				take(at, at+1)
+				a.provisional = append(a.provisional, at)
+				break
+			}
 		}
 	}
 	n := len(ps)
@@ -623,13 +631,7 @@ func (a dateAxis) text() string {
 		line[a.caret] = markSelected
 	}
 	for _, c := range a.provisional {
-		// Beside the caret when the provisional day is the selected one.
-		for _, at := range []int{c, c + 1} {
-			if at >= 0 && at < len(line) && line[at] == ' ' {
-				line[at] = markProvisional
-				break
-			}
-		}
+		line[c] = markProvisional
 	}
 	s := strings.TrimRight(string(line), " ")
 	for _, m := range []rune{markSelected, markProvisional} {
