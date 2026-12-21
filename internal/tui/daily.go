@@ -89,7 +89,7 @@ func (m *Model) dayTableFor(weekday, toDate bool) dayTable {
 	return c
 }
 
-// dailyColumns picks the richest columns that fit in inner columns while
+// dailyTable picks the richest columns that fit in inner columns while
 // keeping dayNoteMin columns of notes: the weekday and the month-to-date
 // columns, then the month-to-date columns, then the weekday.
 func (m *Model) dailyTable(inner int) dayTable {
