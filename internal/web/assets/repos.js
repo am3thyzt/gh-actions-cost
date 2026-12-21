@@ -78,7 +78,8 @@ export function renderRepositories(ctx) {
   });
 
   const body = sorted.map((r) => {
-    const selected = r.index === state.selectedRepo;
+    // The selection is kept by name, so a reorder never switches repositories.
+    const selected = state.selectedRepo != null && state.selectedRepo.name === r.name;
     return h(
       "tr",
       { class: (selected ? "selected " : "") + (r.name == null ? "unattributed-row" : "") },
@@ -90,8 +91,8 @@ export function renderRepositories(ctx) {
           {
             type: "button",
             class: "link-btn name-btn",
-            attrs: { "aria-pressed": String(selected), "data-focus": "repo-" + r.index },
-            on: { click: () => set({ selectedRepo: selected ? null : r.index }) },
+            attrs: { "aria-pressed": String(selected), "data-focus": "repo-" + (r.name == null ? "" : r.name) },
+            on: { click: () => set({ selectedRepo: selected ? null : { name: r.name } }) },
           },
           repoName(r.name),
         ),
@@ -108,7 +109,8 @@ export function renderRepositories(ctx) {
     rows.length === 0
       ? panel(title, h("p", { class: "muted", text: t("repos.none") }))
       : panel(title, h("p", { class: "muted", text: t("web.repo.hint") }), table(title, head, body, "repos"));
-  return h("div", { class: "view" }, list, state.selectedRepo != null && rows[state.selectedRepo] ? trend(ctx, rows[state.selectedRepo]) : null);
+  const open = state.selectedRepo && rows.find((r) => r.name === state.selectedRepo.name);
+  return h("div", { class: "view" }, list, open ? trend(ctx, open) : null);
 }
 
 /** The selected repository's daily trend, as a chart and a table. */
