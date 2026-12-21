@@ -57,16 +57,19 @@ export function chartControls(ctx) {
   );
 }
 
-/** A chart of a daily display series in the active metric and mode. */
-export function seriesChart(ctx, key, series, height, selected, onSelect) {
+/**
+ * A chart of a daily display series in the active metric and mode. days
+ * and title default to the month's days and the chart title.
+ */
+export function seriesChart(ctx, key, series, height, selected, onSelect, days, title) {
   const { state, report } = ctx;
-  const days = report.report.result.daily;
+  days = days || report.report.result.daily;
   return lineChart({
     key,
     days,
     values: chartValues(series, state),
     kind: state.metric === "net" ? "usd" : "minutes",
-    title: chartTitle(state),
+    title: title || chartTitle(state),
     yLabel: t(state.metric === "net" ? "web.axis.net" : "web.axis.minutes"),
     selected,
     onSelect,

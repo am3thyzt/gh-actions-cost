@@ -6,10 +6,14 @@
 import { h, fill, t, setCatalog, clock, addMonths } from "./lib.js";
 import { renderOverview } from "./overview.js";
 import { renderDaily } from "./daily.js";
+import { renderRepositories } from "./repos.js";
+import { renderCosts } from "./costs.js";
 
 const TABS = [
   { id: "overview", label: "tab.overview", render: renderOverview },
   { id: "daily", label: "tab.daily", render: renderDaily },
+  { id: "repositories", label: "tab.repositories", render: renderRepositories },
+  { id: "costs", label: "tab.costs", render: renderCosts },
 ];
 
 // Each language is named in itself.

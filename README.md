@@ -4,7 +4,7 @@
 
 See how many runner minutes your personal GitHub account used, which repositories drove a spike and how much Actions cost after discounts.
 
-**Status — early development, not released yet.** The terminal UI, JSON and CSV exports, the `config` commands and the local dashboard server work. The full web dashboard page is planned; the server shows a preview for now.
+**Status — early development, not released yet.** The terminal UI, the local web dashboard, JSON and CSV exports and the `config` commands work.
 
 ## Usage
 
@@ -20,7 +20,7 @@ gh actions-cost config set budget 25
 
 Without `--format`, the terminal UI starts. Use ←/→ to switch tabs, ↑/↓ to select, Enter for details, `[` and `]` for months and `?` for every key. Exports go to stdout and warnings to stderr. Invalid flags exit with status 2 and other errors with status 1. See the [export contract](docs/en/specification.md#export-contract).
 
-`--web` serves the dashboard on `127.0.0.1` and opens it in your browser until you press Ctrl+C. Press `o` in the terminal UI to start it later, then `q` to quit both. `--port 9876` picks the port (the default lets the OS choose) and `--no-open` only prints the URL; `config set port` and `config set no-open true` remember them. Web assets ship in the binary.
+`--web` serves the dashboard on `127.0.0.1` and opens it in your browser until you press Ctrl+C. Press `o` in the terminal UI to start it later, then `q` to quit both. `--port 9876` picks the port (the default lets the OS choose) and `--no-open` only prints the URL; `config set port` and `config set no-open true` remember them. The page has the same four views as the terminal UI, switches language without saving settings and loads nothing from the network; its assets ship in the binary.
 
 Planned after the first release: `gh extension install am3thyzt/gh-actions-cost`.
 

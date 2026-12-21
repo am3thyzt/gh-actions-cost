@@ -2,7 +2,7 @@
 
 [日本語](../ja/specification.md)
 
-Local settings, the flags, JSON/CSV exports, the terminal UI and the dashboard server are implemented. The full web dashboard page is planned; until then the server shows a preview page with the month's runner minutes and net cost.
+Local settings, the flags, JSON/CSV exports, the terminal UI and the web dashboard are implemented.
 
 ## Views
 
@@ -81,3 +81,5 @@ Schema version 1 adds a `categories` split (runner, storage, other) and a month-
 The terminal UI needs an interactive terminal; otherwise it exits 1 and suggests `--format`. Below 60×16 it asks for a larger window. Charts leave days that have not started blank and mark a day without rows `·`, a measured zero `_` and an unknown value `?`. Every state also has a text marker: `›` for the selected row, brackets for the active tab, `!` for warnings and `!!` for errors.
 
 The default TUI opens no port. The first `o` starts the server, later presses reuse it, and the browser opens after the TUI releases the terminal; with `--no-open` the status line shows the URL. A failed start, such as a taken port, opens nothing and can be retried. The server binds only to `127.0.0.1`, accepts only its own `127.0.0.1:PORT` or `localhost:PORT` Host, denies cross-origin requests and serves only embedded assets: no CDN, external fonts or Node.js. It shuts down and releases the port on `q`, Ctrl+C or, with `--web` alone, an interrupt.
+
+The web dashboard has the same Overview, Daily, Repositories and Costs views. The header moves between UTC months (later months are disabled), refreshes with the last read time and switches language without saving settings. Only a month change or Refresh reads GitHub; tabs, metrics, the daily/cumulative mode, sorting and selections do not. Charts are SVG with axis units, leave days that have not started blank and show each day's exact value on hover, tap or keyboard focus (←/→, Home/End, Enter to select, Esc to clear); a date table and a table of values give the same data as text. Repositories sorts by name, minutes, net cost or share, keeps unattributed usage last and opens a repository's daily trend. Costs caps only the budget bar at 100% and links to GitHub Billing. Loading, empty, provisional, partial, stale and failed reads are stated in words, with Try again for failures. Every value is formatted by the server like the TUI and inserted as text.
