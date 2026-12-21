@@ -82,10 +82,11 @@ func (l detailLayout) partRows() int {
 
 // layoutDetail lays out a detail in w×h whose list needs listNeed rows and
 // whose breakdown needs partNeed rows for its largest selection, 0 for
-// none, and partW columns to show its values whole. The breakdown goes
-// beside the summary and the list only when it keeps partW columns there. The full summary has full lines and the compact one short lines;
-// short terminals cut the compact one further. The list keeps at least a
-// row, and the breakdown follows it when rows remain.
+// none, and partW columns to show its names and values whole. The
+// breakdown goes beside the summary and the list only when it keeps partW
+// columns there. The full summary has full lines and the compact one
+// short lines; short terminals cut the compact one further. The list
+// keeps at least a row, and the breakdown follows it when rows remain.
 func layoutDetail(w, h, listNeed, partNeed, partW, full, short int) detailLayout {
 	listNeed = max(1, listNeed)
 	listMin := 1 + 2 + 1 // a border, the header and a row
@@ -94,8 +95,8 @@ func layoutDetail(w, h, listNeed, partNeed, partW, full, short int) detailLayout
 	if partNeed > 0 {
 		partMin = 4
 	}
-	if w >= detailWideMin+max(detailPartMinW, partW) && partNeed > 0 {
-		l := detailLayout{wide: true, leftW: clamp(w*2/5, detailWideMin, w-max(detailPartMinW, partW)), partHeader: true}
+	if partWide := max(detailPartMinW, partW); partNeed > 0 && w >= detailWideMin+partWide {
+		l := detailLayout{wide: true, leftW: clamp(w*2/5, detailWideMin, w-partWide), partHeader: true}
 		l.sumLines = 1
 		for _, n := range []int{full, short, 2} {
 			if h-(n+2) >= listComfort {
@@ -165,8 +166,9 @@ func (m *Model) dayLayout(w, h int) detailLayout {
 	for j := range groups {
 		rows[j] = &groups[j]
 	}
-	_, qtys, amounts := m.skuCells(rows)
-	return layoutDetail(w, h, m.detailLen(), m.busiestRepoSKUs(i), amountTableW(qtys, amounts), dayCompareFull, dayCompareShort)
+	names, qtys, amounts := m.skuCells(rows)
+	partW := amountTableW(names, qtys, amounts)
+	return layoutDetail(w, h, m.detailLen(), m.busiestRepoSKUs(i), partW, dayCompareFull, dayCompareShort)
 }
 
 // skuCells returns the SKU, quantity with its unit, gross cost, discounts

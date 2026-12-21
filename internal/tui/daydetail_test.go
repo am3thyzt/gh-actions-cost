@@ -411,7 +411,9 @@ func TestDayDetailSKUsKeepWholeQuantities(t *testing.T) {
 		"octo-test/" + strings.Repeat("long-name-", 8) + "end": {{"actions_very", "3 Minutes"}},
 	}
 	for _, lang := range i18n.Langs() {
-		for _, size := range [][2]int{{120, 36}, {124, 36}, {133, 36}, {138, 36}, {160, 48}, {220, 70}, {80, 24}, {60, 15}} {
+		// At 60 columns a name keeps its characters before a unit does;
+		// shorter units are #48's.
+		for _, size := range [][2]int{{120, 36}, {124, 36}, {133, 36}, {138, 36}, {160, 48}, {220, 70}, {80, 24}, {100, 30}} {
 			for repo, rows := range cases {
 				m, f := newTestModel(t, lang, size[0], size[1])
 				f.sources[june] = skuSource(t, 3)
@@ -438,13 +440,101 @@ func TestAmountColumnsKeepQuantities(t *testing.T) {
 	names := []string{"Item", "actions_" + strings.Repeat("very_long_sku_", 4)}
 	qtys := []string{"Quantity", "100 GigabyteHours"}
 	amounts := [3][]string{{"Gross", "$0.03"}, {"Discounts", "$0.00"}, {"Net cost", "$0.03"}}
-	for inner := amountTableW(qtys, amounts) - 4; inner <= 120; inner++ {
+	for inner := amountTableW(names, qtys, amounts) - 4; inner <= 120; inner++ {
 		itemW, qtyW, amtW := amountColumns(inner, names, qtys, amounts)
 		if qtyW < width(qtys[1]) || itemW < 10 {
 			t.Errorf("inner %d: item %d, quantity %d", inner, itemW, qtyW)
 		}
 		if used := 1 + itemW + 1 + qtyW + 3 + amtW[0] + amtW[1] + amtW[2] + 2; used > inner {
 			t.Errorf("inner %d: row of %d columns", inner, used)
+		}
+	}
+}
+
+// skuNamesSource gives a repository four SKUs on Jun 4 whose names share
+// prefixes, with runner minutes and storage.
+func skuNamesSource(t *testing.T) *usage.Source {
+	src := sampleSource(t)
+	repo := "octo-test/similar"
+	src.Items = append(src.Items,
+		skuItem(t, 4, repo, "actions_linux", "Minutes", "200", "1.20", "0", "1.20"),
+		skuItem(t, 4, repo, "actions_linux_4_core", "Minutes", "20", "0.24", "0", "0.24"),
+		skuItem(t, 4, repo, "actions_windows", "Minutes", "10", "0.08", "0", "0.08"),
+		skuItem(t, 4, repo, "actions_storage", "GigabyteHours", "100.5", "0.03", "0", "0.03"),
+	)
+	return src
+}
+
+// The SKUs beside the repositories keep whole names as well as whole
+// quantities; when both do not fit there, the panels stack.
+func TestDayDetailSKUsKeepWholeNames(t *testing.T) {
+	want := [][2]string{
+		{"actions_linux ", "200 Minutes"}, {"actions_linux_4_core ", "20 Minutes"},
+		{"actions_windows ", "10 Minutes"}, {"actions_storage ", "100.5 GigabyteHours"},
+	}
+	for _, lang := range i18n.Langs() {
+		for _, w := range []int{100, 120, 124, 128, 133, 160} {
+			m, f := newTestModel(t, lang, w, 36)
+			f.sources[june] = skuNamesSource(t)
+			press(m, "r")
+			openDay(m, 4)
+			selectDetailRepo(t, m, "octo-test/similar")
+			s := screen(m)
+			for _, r := range want {
+				if l := lineWith(s, r[0]); !strings.Contains(l, r[1]) {
+					t.Errorf("%s %d: %q lacks %q:\n%s", lang, w, l, r[1], s)
+				}
+			}
+		}
+	}
+}
+
+// The Costs breakdown keeps SKU names apart at the minimum width, and
+// shows every name and quantity whole from 80 columns.
+func TestCostsKeepSKUNamesApart(t *testing.T) {
+	for _, lang := range i18n.Langs() {
+		for _, size := range [][2]int{{60, 15}, {80, 24}, {120, 36}} {
+			m, f := newTestModel(t, lang, size[0], size[1])
+			f.sources[june] = skuSource(t, 0) // runner, macOS, Windows, storage and a long name
+			press(m, "r", "4")
+			seen := map[string]bool{}
+			for range m.skuLen() {
+				for _, l := range strings.Split(screen(m), "\n") {
+					if i := strings.Index(l, "    actions"); i >= 0 {
+						seen[strings.Fields(l[i:])[0]] = true
+					}
+				}
+				press(m, "down")
+			}
+			r := m.report()
+			if len(seen) != len(r.SKUs) {
+				t.Errorf("%s %v: %d distinct SKU names for %d SKUs: %v", lang, size, len(seen), len(r.SKUs), seen)
+			}
+			if size[0] < 80 {
+				continue
+			}
+			for _, sku := range r.SKUs {
+				qty := m.measure(sku.Quantity, i18n.Number) + " " + sku.Unit
+				// A name too long for any column is shortened; the rest
+				// stay whole.
+				name := sku.SKU
+				if width(name) > maxItemW {
+					name = name[:12]
+				} else if !seen[name] {
+					t.Errorf("%s %v: %s is not shown whole: %v", lang, size, name, seen)
+				}
+				found := false
+				press(m, "home")
+				for range m.skuLen() {
+					if strings.Contains(lineWith(screen(m), "  "+name), qty) {
+						found = true
+					}
+					press(m, "down")
+				}
+				if !found {
+					t.Errorf("%s %v: %s lacks %q", lang, size, sku.SKU, qty)
+				}
+			}
 		}
 	}
 }
