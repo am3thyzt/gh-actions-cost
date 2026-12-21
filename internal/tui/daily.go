@@ -45,13 +45,14 @@ func (m *Model) dayTableFor(weekday, toDate bool) dayTable {
 	cum := m.cumulative && !toDate
 	mins, ok := seriesOf(metricMinutes, cum, r.Days, dayTotals)
 	nets, _ := seriesOf(metricNet, cum, r.Days, dayTotals)
-	suffix := ""
-	if cum {
-		suffix = m.cat.T("column.cumulative_suffix")
-	}
 	c.date = []string{m.cat.T("column.date")}
-	c.minutes = []string{m.cat.T("tui.column.minutes") + suffix}
-	c.net = []string{m.cat.T("tui.column.net") + suffix}
+	c.minutes = []string{m.cat.T("tui.column.minutes")}
+	c.net = []string{m.cat.T("tui.column.net")}
+	if cum {
+		// Running totals use the month-to-date headers, which are as
+		// narrow as the daily ones, so the weekday keeps its room.
+		c.minutes[0], c.net[0] = m.cat.T("column.cum_minutes"), m.cat.T("column.cum_net")
+	}
 	if toDate {
 		c.cumMinutes = []string{m.cat.T("column.cum_minutes")}
 		c.cumNet = []string{m.cat.T("column.cum_net")}

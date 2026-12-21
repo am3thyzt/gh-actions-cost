@@ -147,9 +147,18 @@ func (m *Model) repoRowsBy(byName bool) []*usage.Repository {
 				return c
 			}
 		}
-		return strings.Compare(a.Name, b.Name)
+		return compareNames(a.Name, b.Name)
 	})
 	return rows
+}
+
+// compareNames orders repository names alphabetically regardless of case,
+// then by their bytes, so the order is stable.
+func compareNames(a, b string) int {
+	if c := strings.Compare(strings.ToLower(a), strings.ToLower(b)); c != 0 {
+		return c
+	}
+	return strings.Compare(a, b)
 }
 
 // dayRepoRows returns the selected day's repositories sorted by the active
@@ -171,7 +180,7 @@ func (m *Model) dayRepoRows() []usage.RepositoryTotals {
 		if c := cmpMeasure(m.value(a.Totals), m.value(b.Totals)); c != 0 {
 			return c
 		}
-		return strings.Compare(a.Name, b.Name)
+		return compareNames(a.Name, b.Name)
 	})
 	return rows
 }

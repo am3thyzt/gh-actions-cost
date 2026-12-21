@@ -319,6 +319,17 @@ func TestQuantityUnits(t *testing.T) {
 	}
 }
 
+// Names sort alphabetically regardless of case, with a stable order for
+// names that differ only in case.
+func TestCompareNamesIgnoresCase(t *testing.T) {
+	names := []string{"octo-test/beta", "Octo-Test/Zeta", "octo-test/alpha", "OCTO-TEST/Beta"}
+	slices.SortFunc(names, compareNames)
+	want := []string{"octo-test/alpha", "OCTO-TEST/Beta", "octo-test/beta", "Octo-Test/Zeta"}
+	if !slices.Equal(names, want) {
+		t.Errorf("names = %q, want %q", names, want)
+	}
+}
+
 func TestTruncateMiddle(t *testing.T) {
 	for _, c := range []struct {
 		s    string
