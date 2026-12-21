@@ -5,9 +5,11 @@
 
 import { h, fill, t, setCatalog, clock, addMonths } from "./lib.js";
 import { renderOverview } from "./overview.js";
+import { renderDaily } from "./daily.js";
 
 const TABS = [
   { id: "overview", label: "tab.overview", render: renderOverview },
+  { id: "daily", label: "tab.daily", render: renderDaily },
 ];
 
 // Each language is named in itself.
