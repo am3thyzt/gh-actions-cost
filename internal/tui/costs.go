@@ -32,8 +32,12 @@ const costsColumnsMin = costsAmountW + 3 + 30
 const costsAmountW = labelW + colNum + 2
 
 // costsChartMin is the smallest Costs chart box: a border, a row of bars,
-// the axis line, the dates and the legend.
-const costsChartMin = 6
+// the axis line, the dates and the legend. costsChartReadable has three
+// rows of bars, enough to tell the gross shade from net bars.
+const (
+	costsChartMin      = 6
+	costsChartReadable = 8
+)
 
 // discountRate formats the discounts of t as a share of its gross cost, or
 // returns false when the rate is undefined: gross cost zero or either
@@ -202,10 +206,11 @@ func (l costsLayout) height() int {
 
 // costsLayout lays out Costs in w×h. Starting from the one-line totals and
 // a row of the breakdown, it grows the panels in order of use while they
-// fit: three rows, a small chart, a row of the selected row's
-// repositories, the amounts in full, more rows of both, the notes, a
-// readable chart, every row and the billing hint. The chart takes the rows
-// left. The breakdown and its first row stay on screen down to
+// fit: three rows, a small chart, three rows of bars, the amounts in
+// full, six rows, the notes, a row of the selected row's repositories, a
+// chart of five rows of bars, four repositories, every row, every
+// repository and the billing hint. The chart takes the rows left; beside
+// the chart, the repositories and then the breakdown do. The breakdown and its first row stay on screen down to
 // the 60×12 minimum, and sizes do not depend on the selection.
 func (m *Model) costsLayout(w, h int) costsLayout {
 	l := costsLayout{wide: w >= costsBesideWidth, level: costsTotals, leftW: w, chartW: w}
@@ -255,13 +260,16 @@ func (m *Model) costsLayout(w, h int) costsLayout {
 	grow(level(costsCompact))
 	grow(table(3))
 	grow(chart(costsChartMin))
-	grow(repos(1))
+	grow(chart(costsChartReadable))
 	grow(level(costsMinimal))
 	grow(level(costsNoNotes))
 	grow(table(6))
-	grow(repos(4))
 	grow(level(costsFull))
+	// The repositories come after a readable chart; until then Enter on a
+	// row lists them.
+	grow(repos(1))
 	grow(chart(chartComfort))
+	grow(repos(4))
 	grow(table(need))
 	grow(repos(reposNeed))
 	// The billing hint ends a breakdown that shows every row; otherwise
@@ -272,12 +280,19 @@ func (m *Model) costsLayout(w, h int) costsLayout {
 		}
 	})
 	switch {
+	case l.wide && l.chartH > 0:
+		// The chart takes the full height. Rows left in the left column go
+		// to the repositories, then to the breakdown.
+		l.chartH = h
+		left := h - (len(l.summary) + 2 + l.tableH + l.reposH)
+		if l.reposH > 0 {
+			add := max(0, min(left, reposNeed-l.reposH))
+			l.reposH, left = l.reposH+add, left-add
+		}
+		l.tableH += max(0, min(left, need-l.tableH))
 	case l.chartH > 0:
 		// Every row left goes to the chart.
 		l.chartH += h - l.height()
-		if l.wide {
-			l.chartH = h
-		}
 	case l.tableH > 0:
 		// Without a chart, to the breakdown rows that do not fit.
 		l.tableH += max(0, min(h-l.height(), need-l.tableH))

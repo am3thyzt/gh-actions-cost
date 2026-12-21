@@ -90,7 +90,8 @@ func TestFocusTargetsPerView(t *testing.T) {
 		{"Repositories", 80, 24, []string{"3"}, []panel{panelRepos}},
 		{"repository detail", 80, 24, []string{"3", "enter"}, []panel{panelRepoDays}},
 		{"clipped Costs", 60, 15, []string{"4"}, []panel{panelCostItems}},
-		{"Costs with clipped repositories", 80, 24, []string{"4"}, []panel{panelCostsChart, panelCostItems, panelCostRepos}},
+		{"Costs with clipped repositories", 120, 32, []string{"4"}, []panel{panelCostsChart, panelCostItems, panelCostRepos}},
+		{"Costs leaving repositories to Enter", 80, 24, []string{"4"}, []panel{panelCostsChart, panelCostItems}},
 		{"Costs that fit", 220, 70, []string{"4"}, []panel{panelCostsChart, panelCostItems}},
 		{"cost detail that fits", 220, 70, []string{"4", "tab", "enter"}, nil},
 		{"clipped cost detail", 60, 12, []string{"4", "enter"}, []panel{panelCostDetail}},
@@ -200,7 +201,7 @@ func TestMovementKeysInTheFocusedList(t *testing.T) {
 // without a cursor and show the visible range when clipped.
 func TestScrollingPanelsHaveNoCursor(t *testing.T) {
 	for _, lang := range i18n.Langs() {
-		m, _ := newTestModel(t, lang, 80, 24)
+		m, _ := newTestModel(t, lang, 120, 32)
 		press(m, "4", "tab", "tab")
 		page, n := m.costReposPageRows(), len(m.selectedCostContribs())
 		if m.focused() != panelCostRepos || n <= page {
@@ -426,7 +427,7 @@ func TestKeysLineShowsRelevantActions(t *testing.T) {
 
 // Enter opens details only where a row shows ›.
 func TestEnterOnlyWhereMarked(t *testing.T) {
-	m, _ := newTestModel(t, "en", 80, 24)
+	m, _ := newTestModel(t, "en", 120, 32)
 	press(m, "4", "tab", "tab", "enter")
 	if m.focused() != panelCostRepos || m.detail != detailNone {
 		t.Error("Enter on a breakdown row's repositories opened a detail")

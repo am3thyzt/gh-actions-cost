@@ -35,15 +35,17 @@ type costContribCache struct {
 }
 
 // costKey identifies a breakdown row: a category, or a SKU with its unit.
-// It keeps the selection by identity across a refresh.
+// It keeps the selection by identity across a refresh. Units are compared
+// as the report groups them, so "GigabyteHours" and "gigabyte-hours" are
+// one SKU whichever spelling a refresh returns first.
 func costKey(cr costRow) string {
 	if cr.sku != nil {
-		return "sku\x00" + cr.sku.SKU + "\x00" + cr.sku.Unit
+		return skuKey(cr.sku.SKU, cr.sku.Unit)
 	}
 	return "category\x00" + string(cr.category)
 }
 
-func groupSKUKey(g *usage.Group) string { return "sku\x00" + g.SKU + "\x00" + g.Unit }
+func skuKey(sku, unit string) string { return "sku\x00" + sku + "\x00" + unitKey(unit) }
 
 // costContribs returns the repositories of breakdown row cr, the largest
 // gross cost first, unattributed usage last, then by name. Each group of
@@ -84,7 +86,7 @@ func (m *Model) costContribTable() *costContribCache {
 		}
 		for i := range r.Groups {
 			g := &r.Groups[i]
-			add(groupSKUKey(g), g, g.Quantity, true)
+			add(skuKey(g.SKU, g.Unit), g, g.Quantity, true)
 			add("category\x00"+string(g.Category), g, g.Minutes, g.Category == usage.CategoryRunner)
 		}
 		for key, rows := range c.rows {

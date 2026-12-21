@@ -31,13 +31,13 @@ func focusCostRow(t *testing.T, m *Model, key string) {
 	t.Fatalf("no breakdown row %q", key)
 }
 
-func skuRowKey(sku, unit string) string { return "sku\x00" + sku + "\x00" + unit }
+func skuRowKey(sku, unit string) string { return skuKey(sku, unit) }
 
 // Each breakdown row's repositories add up to the row, and the categories
 // add up to the month: a group counts once for its SKU and once for its
 // category, never twice.
 func TestCostContribsAddUp(t *testing.T) {
-	m, f := newTestModel(t, "en", 100, 30)
+	m, f := newTestModel(t, "en", 120, 40)
 	src := skuSource(t, 3)
 	src.Items = append(src.Items, skuItem(t, 5, "octo-test/other", "", "Minutes", "4", "0.024", "0.024", "0"))
 	f.sources[june] = src
@@ -186,7 +186,7 @@ func TestCostDetailOnSmallTerminals(t *testing.T) {
 // repositories start at the top for another row. A refresh keeps the row
 // by identity; another month starts at the first row.
 func TestCostFocusAndSelectionKept(t *testing.T) {
-	m, f := newTestModel(t, "en", 80, 24)
+	m, f := newTestModel(t, "en", 120, 32)
 	press(m, "4")
 	want := []panel{panelCostsChart, panelCostItems, panelCostRepos}
 	for i := range 4 {
@@ -245,5 +245,84 @@ func TestCostContribsAreCached(t *testing.T) {
 	press(m, "r")
 	if m.costContribTable().report == first.report {
 		t.Error("a refresh kept the old repositories")
+	}
+}
+
+// A SKU whose unit comes in two spellings is one row, and its repositories
+// add up to it whichever spelling each row used. The selection survives a
+// refresh that returns the other spelling first.
+func TestCostRowUnitSpellings(t *testing.T) {
+	m, f := newTestModel(t, "en", 120, 40)
+	spell := func(first, second string) *usage.Source {
+		src := sampleSource(t)
+		src.Items = append(src.Items,
+			skuItem(t, 2, "octo-test/one", "actions_cache", first, "10", "0.10", "0", "0.10"),
+			skuItem(t, 3, "octo-test/two", "actions_cache", second, "20", "0.20", "0", "0.20"))
+		return src
+	}
+	f.sources[june] = spell("GigabyteHours", "gigabyte-hours")
+	press(m, "r")
+	focusCostRow(t, m, skuRowKey("actions_cache", "gigabyte-hours"))
+	cr, _ := m.selectedCostRow()
+	var gross usage.Measure
+	names := map[string]bool{}
+	for _, c := range m.costContribs(cr) {
+		gross = addMeasure(gross, c.Gross)
+		names[c.name] = true
+	}
+	if gross.Value.Cmp(cr.totals.Gross.Value) != 0 || !names["octo-test/one"] || !names["octo-test/two"] {
+		t.Errorf("repositories add up to %s of %s: %v", gross.Value, cr.totals.Gross.Value, names)
+	}
+	box := strings.Join(chartLines(t, screen(m), "actions_cache by repository"), "\n")
+	if !strings.Contains(box, "octo-test/one") || !strings.Contains(box, "octo-test/two") {
+		t.Errorf("both repositories should be listed:\n%s", box)
+	}
+	f.sources[june] = spell("gigabyte-hours", "GigabyteHours")
+	press(m, "r")
+	if cr, _ := m.selectedCostRow(); cr.sku == nil || cr.sku.SKU != "actions_cache" {
+		t.Errorf("refresh lost the row: %+v", cr)
+	}
+}
+
+// Beside the chart, rows the left column has left go to the selected
+// row's repositories and then to the breakdown, so no blank area remains
+// while either is clipped.
+func TestCostsWideLeftColumnHasNoGap(t *testing.T) {
+	m, f := newTestModel(t, "en", 160, 48)
+	src := sampleSource(t)
+	for i := range 25 {
+		src.Items = append(src.Items, item(t, 1+i%9, fmt.Sprintf("octo-test/repo-%02d", i), 5, false))
+	}
+	f.sources[june] = src
+	press(m, "r", "4")
+	h := m.bodyHeight()
+	l := m.costsLayout(m.width, h)
+	left := len(l.summary) + 2 + l.tableH + l.reposH
+	need := m.mostCostContribs() + 3
+	if l.reposH <= 7 || (left < h && l.reposH < need) {
+		t.Errorf("left column %d of %d rows, repositories %d of %d", left, h, l.reposH, need)
+	}
+	if left != h {
+		t.Errorf("the left column ends %d rows early", h-left)
+	}
+	checkPanels(t, "160x48", screen(m))
+}
+
+// The chart keeps a readable height before the repositories take rows, so
+// a partly discounted day shows its gross shade above its net bar.
+func TestCostsChartStaysReadable(t *testing.T) {
+	m, f := newTestModel(t, "en", 100, 30)
+	src := sampleSource(t)
+	src.Items[0].DiscountAmount = dec(t, "0.36") // June 1: half discounted
+	src.Items[0].NetAmount = dec(t, "0.36")
+	f.sources[june] = src
+	press(m, "r", "4")
+	l := m.costsLayout(m.width, m.bodyHeight())
+	if l.chartH < 9 { // what #63 gave this size
+		t.Errorf("chart is %d lines", l.chartH)
+	}
+	lines := chartLines(t, screen(m), "Daily gross and net cost")
+	if body := strings.Join(lines[:len(lines)-3], "\n"); !strings.Contains(body, "░") {
+		t.Errorf("the partly discounted day has no gross shade:\n%s", strings.Join(lines, "\n"))
 	}
 }

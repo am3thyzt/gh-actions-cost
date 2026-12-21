@@ -295,7 +295,9 @@ func sanitizeLines(s string) []string {
 }
 
 // wrap breaks plain text into lines of at most w columns, at spaces where
-// possible. Text without spaces, such as Japanese, is broken anywhere.
+// possible. Words with wide characters, such as Japanese, fill the line
+// and are broken anywhere, so a short word before them does not end a
+// line early.
 func wrap(s string, w int) []string {
 	if w <= 0 {
 		return nil
@@ -322,7 +324,7 @@ func wrap(s string, w int) []string {
 			n += sep + ww
 			continue
 		}
-		if ww <= w { // the word fits on a line of its own
+		if ww <= w && !hasWide(word) { // the word fits on a line of its own
 			flush()
 			line.WriteString(word)
 			n = ww
@@ -358,6 +360,17 @@ func wrap(s string, w int) []string {
 		flush()
 	}
 	return lines
+}
+
+// hasWide reports whether s has a wide character, such as Japanese, which
+// may be broken anywhere rather than moved whole to the next line.
+func hasWide(s string) bool {
+	for _, r := range s {
+		if runeWidth(r) == 2 {
+			return true
+		}
+	}
+	return false
 }
 
 // truncateExact returns the longest prefix of s that fits in w columns,
