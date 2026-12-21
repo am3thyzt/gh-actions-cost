@@ -22,11 +22,12 @@ const state = {
   loading: false,
   refreshing: false,
   error: null, // {code, message} of the latest failed read
+  langError: null, // {lang, code, message} of a failed language switch
   tab: "overview",
   metric: "minutes", // or "net"
   mode: "daily", // or "cumulative"
   selectedDay: null,
-  selectedRepo: null,
+  selectedRepo: null, // {name} of the selected repository; name is null for unattributed usage
   repoSort: { key: "metric", desc: true },
 };
 
@@ -111,7 +112,9 @@ async function load(month, refresh) {
     if (state.selectedDay != null && !report.display.days[state.selectedDay]) {
       state.selectedDay = null;
     }
-    if (state.selectedRepo != null && state.selectedRepo >= report.report.result.repositories.length) {
+    // Keep the selected repository by name, since a refresh can reorder
+    // or drop rows.
+    if (state.selectedRepo && !report.report.result.repositories.some((r) => r.name === state.selectedRepo.name)) {
       state.selectedRepo = null;
     }
   } catch (err) {
@@ -131,12 +134,14 @@ function set(patch) {
   render();
 }
 
+/** Switches the page's language. A failure never touches the report. */
 async function setLang(lang) {
   try {
     setCatalog(lang, await loadCatalog(lang));
     state.lang = lang;
+    state.langError = null;
   } catch (err) {
-    state.error = { code: err.code || "read_failed", message: err.message };
+    state.langError = { lang, code: err.code || "read_failed", message: err.message };
   }
   render();
 }
@@ -202,6 +207,11 @@ function renderStatus() {
       : t("web.read_failed", { month: state.month, error: errorHint(state.error) });
     const retry = h("button", { type: "button", class: "btn", text: t("web.retry"), on: { click: () => load(state.month, !!r) } });
     items.push(note("error", msg, retry));
+  }
+  if (state.langError) {
+    const e = state.langError;
+    const retry = h("button", { type: "button", class: "btn", text: t("web.retry"), on: { click: () => setLang(e.lang) } });
+    items.push(note("error", t("web.lang_failed", { language: LANG_NAMES[e.lang] || e.lang, error: errorHint(e) }), retry));
   }
   if (r) {
     if (r.stale) {
