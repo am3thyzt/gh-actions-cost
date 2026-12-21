@@ -2,16 +2,64 @@
 
 [English](../en/architecture.md)
 
-どこに何があるかをまとめます。`cmd/`、`internal/config`、`internal/github`、`internal/usage`、`internal/output`、`internal/i18n`、`internal/tui`、`internal/web` は実装済みです。
+## パッケージの依存関係
 
-## 全体像
+`main` は `cmd.Execute()` を呼びます。`cmd` は GitHub クライアントを生成し、設定を読み込み、月次レポートを取得する共通の関数を両画面に渡します。本番コードで `github`、`config`、`tui`、`web` を直接 import できるのは `cmd` だけです。
+
+矢印は **直接 import できる方向** を示します。図にはこのモジュール内のパッケージを載せ、`internal/` は省略しています。
+
+```mermaid
+flowchart TD
+    entry["main"] --> cmd["cmd"]
+    cmd --> config["config"]
+    cmd --> gh["github"]
+    cmd --> tui["tui"]
+    cmd --> web["web"]
+    cmd --> output["output"]
+    cmd --> usage["usage"]
+    web --> output
+    web --> i18n["i18n"]
+    tui --> i18n
+    config --> usage
+    gh --> usage
+    tui --> usage
+    web --> usage
+    i18n --> usage
+    output --> usage
+```
+
+- **集計**　`usage` の依存先は標準ライブラリだけです。集計処理は通信、ファイル操作、表示形式から独立させます。
+- **表示**　両画面が `i18n` で翻訳を取得します。Web は `output.Document` の出力形式を再利用し、表示用の情報を加えます。CLI の出力は `cmd → output` を通り、予算設定額を含みません。
+- **エラー**　取得失敗時も古いデータを返すときも、`cmd` が GitHub の認証・アクセスエラーを `web.LoadError` に変換します。HTTP の応答は Web が決めます。TUI には元のエラーを渡します。
+
+### 変更時の確認
+
+`go test . -run '^TestArchitecture$'` または `go test ./...` を実行します。[arch_test.go](../../arch_test.go) は OS 固有のファイルも含めて Go の直接 import を検査します。テストも同じルールに従います。例外として、両画面の表示を比較する `internal/web/compare_test.go` だけは TUI と Bubble Tea を import できます。
+
+パッケージの新設や標準ライブラリ以外の依存追加時は、まず依存方向を確認し、許可リストと日英の設計書を一緒に更新します。Cobra は `cmd`、Bubble Tea は `tui`、go-gh は `github`（API・認証）と `cmd`（ブラウザ・端末）で使います。
+
+## 月次レポートを取得する流れ
 
 go-gh で認証中のアカウントを特定し、選択した UTC 暦月の[個人向けレポート](billing.md)を取得します。1ページで取得できる場合、初回は本人確認を含めて2リクエスト、未取得月は追加1リクエストです。日付、リポジトリ、指標の切り替えはローカルで処理します。
 
-```text
-internal/github → 月次明細 → internal/usage → Actions レポート
-                                               ├─ internal/output（JSON・CSV）
-                                               └─ TUI・Web（任意でローカル予算と比較）
+```mermaid
+sequenceDiagram
+    participant UI as TUI / Web
+    participant C as cmd
+    participant G as github
+    participant API as GitHub API
+    participant U as usage
+    UI->>C: Load(month, refresh)
+    C->>G: Client.Usage
+    opt 未取得・期限切れ・手動更新
+        G->>API: 使用量を取得（保存済みの ETag があれば送信）
+        API-->>G: 月次明細または 304
+    end
+    G-->>C: Snapshot
+    C->>U: Build(period, fetchedAt, source)
+    U-->>C: Report
+    C-->>UI: レポートと任意の予算設定額
+    UI->>UI: 日付選択・並び替え・指標切り替え
 ```
 
 ホスト・アカウント・UTC 暦月ごとに結果をメモリで保持します。更新時に保存済みの ETag を使って再検証し、HTTP 304 なら同じ結果を再利用します。失敗時に別のアカウントや月の結果は表示しません。403 や 404 だけで権限不足と判断せず、手動の再認証を案内する前にレート制限と API が要求する OAuth スコープを確認します。

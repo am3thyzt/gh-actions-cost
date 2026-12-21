@@ -13,6 +13,7 @@ See [docs/en/architecture.md](docs/en/architecture.md). In short:
 - `main.go` (root): only calls `cmd.Execute()`. Keep it at the root; gh-extension-precompile builds the root.
 - `cmd/`: Cobra commands and explicit flag overrides → `Options` → `run`.
 - `internal/config`: optional local JSON settings using the standard library. Only explicit configuration commands write settings.
+- Check [arch_test.go](arch_test.go) before adding a package or import. Review any new dependency direction and update the allowlist and both architecture guides together. Run `go test . -run TestArchitecture`.
 - Target three direct dependencies (go-gh, Cobra, Bubble Tea). See [decisions](docs/en/decisions.md).
 - `internal/github` (API via go-gh), `internal/usage` (pure aggregation), `internal/output` (json/csv).
 - `internal/tui` and `internal/web` share the same report loader and the `internal/i18n` translations.
