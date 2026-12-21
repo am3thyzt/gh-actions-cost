@@ -273,13 +273,21 @@ function render(plot, opts, width, started) {
     if (day.status === "provisional") {
       cls.push("provisional");
     }
-    if (opts.values[i].text == null || day.incomplete) {
-      cls.push("warn");
-    }
     if (i === opts.selected) {
       cls.push("selected");
     }
-    svg.append(s("circle", { class: cls.join(" "), cx: x(i), cy: y(opts.values[i].value), r: i === opts.selected ? 5 : 3 }));
+    const cx = x(i);
+    const cy = y(opts.values[i].value);
+    const r = i === opts.selected ? 5 : 3;
+    if (opts.values[i].text == null || day.incomplete) {
+      // A diamond, not only a color, marks a value that is unknown or may
+      // be understated.
+      cls.push("warn");
+      const k = r + 1.5;
+      svg.append(s("path", { class: cls.join(" "), d: `M${cx} ${cy - k}L${cx + k} ${cy}L${cx} ${cy + k}L${cx - k} ${cy}Z` }));
+    } else {
+      svg.append(s("circle", { class: cls.join(" "), cx, cy, r }));
+    }
   }
 
   // Hit areas, one column per day.

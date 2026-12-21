@@ -140,6 +140,7 @@
   "web.language": "言語",
   "web.legend.empty": "白抜きの点: 使用の報告なし",
   "web.legend.provisional": "点線の輪: 今日（暫定）",
+  "web.legend.warn": "ひし形: 値が不明か、少なく出ている可能性",
   "web.metric": "指標",
   "web.mode": "グラフ",
   "web.mode.cumulative": "累計",
