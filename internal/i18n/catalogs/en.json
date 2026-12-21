@@ -76,6 +76,7 @@
   "metric.minutes": "runner minutes",
   "metric.net": "net cost",
   "notice.billing": "Opened GitHub Billing",
+  "notice.billing_failed": "Could not open GitHub Billing",
   "notice.no_future_month": "Later months have not started (UTC)",
   "notice.web": "Dashboard: {url}",
   "notice.web_failed": "Could not open the dashboard",

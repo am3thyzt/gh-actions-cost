@@ -76,6 +76,7 @@
   "metric.minutes": "使用分数",
   "metric.net": "割引後利用額",
   "notice.billing": "GitHub の請求ページを開きました",
+  "notice.billing_failed": "GitHub の請求ページを開けませんでした",
   "notice.no_future_month": "これより後の月はまだ始まっていません（UTC）",
   "notice.web": "ダッシュボード: {url}",
   "notice.web_failed": "ダッシュボードを開けませんでした",
