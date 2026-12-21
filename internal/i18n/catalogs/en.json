@@ -114,5 +114,7 @@
   "warn.out_of_period": "{rows} rows were dated outside the month and were left out.",
   "warn.partial": "Part of the month could not be read. Usage and budget use may be understated.",
   "warn.stale": "Showing the report read at {time}. The refresh failed: {error}",
-  "warn.unknown_value": "{rows} rows had missing or non-numeric values. Affected totals are unknown."
+  "warn.unknown_value": "{rows} rows had missing or non-numeric values. Affected totals are unknown.",
+  "web.placeholder": "This page is a preview. The full dashboard with charts is coming in a later release; until then, use the terminal UI for details.",
+  "web.title": "GitHub Actions usage"
 }
