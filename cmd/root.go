@@ -354,7 +354,8 @@ func runInteractive(ctx context.Context, e env, opts Options) (err error) {
 		Now:    e.now,
 		Load: func(ctx context.Context, p usage.Period, refresh bool) (web.Data, error) {
 			v, err := load(ctx, p, refresh)
-			return web.Data(v), err
+			v.StaleErr = webLoadError(v.StaleErr)
+			return web.Data(v), webLoadError(err)
 		},
 		BillingURL: billingURL(client.Host()),
 	}, resolvePort(opts, settings))
@@ -462,6 +463,30 @@ func reportLoader(e env, opts Options, settings *config.Settings, client usageCl
 			StaleErr:  snap.Err,
 		}, nil
 	}
+}
+
+// webLoadError translates provider-specific failures at the dashboard boundary.
+// The TUI still receives the original errors, including any recovery hints.
+func webLoadError(err error) error {
+	var auth *github.AuthError
+	var access *github.AccessError
+	var code string
+	switch {
+	case errors.As(err, &auth):
+		code = "auth"
+	case errors.As(err, &access):
+		switch {
+		case access.RateLimited:
+			code = "rate_limited"
+		case access.MissingScope != "":
+			code = "missing_scope"
+		default:
+			code = "access"
+		}
+	default:
+		return err
+	}
+	return &web.LoadError{Code: code, Message: err.Error()}
 }
 
 // billingURL is the personal billing usage page on host.

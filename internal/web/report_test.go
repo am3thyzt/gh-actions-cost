@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/am3thyzt/gh-actions-cost/internal/github"
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 )
 
@@ -244,7 +243,7 @@ func TestReportMonthsAreIsolated(t *testing.T) {
 	may := usage.Period{Year: 2026, Month: time.May}
 	l.data = func(p usage.Period) (Data, error) {
 		if p == may {
-			return Data{}, &github.AccessError{Host: "github.com", Action: "reading billing usage", Status: 403, RateLimited: true}
+			return Data{}, &LoadError{Code: "rate_limited", Message: "read failed\nsecond line"}
 		}
 		return Data{Report: sampleReport(t, p)}, nil
 	}
@@ -294,9 +293,9 @@ func TestReportErrorsAndStaleData(t *testing.T) {
 		err  error
 		code string
 	}{
-		"auth":          {&github.AuthError{Host: "github.com"}, "auth"},
-		"missing scope": {&github.AccessError{Host: "github.com", Action: "reading billing usage", Status: 404, MissingScope: "user"}, "missing_scope"},
-		"access":        {&github.AccessError{Host: "github.com", Action: "reading billing usage", Status: 404}, "access"},
+		"auth":          {&LoadError{Code: "auth", Message: "read failed\nsecond line"}, "auth"},
+		"missing scope": {&LoadError{Code: "missing_scope", Message: "read failed\nsecond line"}, "missing_scope"},
+		"access":        {&LoadError{Code: "access", Message: "read failed\nsecond line"}, "access"},
 		"network":       {errors.New("github: reading billing usage failed: connection refused"), "read_failed"},
 		"timeout":       {context.DeadlineExceeded, "timeout"},
 	}

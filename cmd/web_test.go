@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/am3thyzt/gh-actions-cost/internal/config"
+	"github.com/am3thyzt/gh-actions-cost/internal/github"
 	"github.com/am3thyzt/gh-actions-cost/internal/tui"
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 	"github.com/am3thyzt/gh-actions-cost/internal/web"
@@ -364,5 +366,25 @@ func TestWebStopsWaitingWhenTheServerDies(t *testing.T) {
 	})
 	if code != exitError || !strings.Contains(h.stderr.String(), "the dashboard stopped: listener broke") || !d.closed {
 		t.Errorf("exit = %d, stderr = %q, closed = %v", code, h.stderr.String(), d.closed)
+	}
+}
+
+func TestWebLoadError(t *testing.T) {
+	for code, cause := range map[string]error{
+		"auth":          &github.AuthError{Host: "github.com"},
+		"access":        &github.AccessError{Status: 403},
+		"missing_scope": &github.AccessError{Status: 404, MissingScope: "user"},
+		"rate_limited":  &github.AccessError{Status: 403, RateLimited: true, MissingScope: "user"},
+	} {
+		err := fmt.Errorf("read: %w", cause)
+		got, ok := webLoadError(err).(*web.LoadError)
+		if !ok || got.Code != code || got.Message != err.Error() {
+			t.Errorf("%s: got %#v", code, got)
+		}
+	}
+	for _, err := range []error{nil, context.DeadlineExceeded, errors.New("offline")} {
+		if webLoadError(err) != err {
+			t.Errorf("unexpected conversion of %v", err)
+		}
 	}
 }
