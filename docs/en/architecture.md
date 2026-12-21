@@ -2,7 +2,7 @@
 
 [日本語](../ja/architecture.md)
 
-Where things live. Today only the scaffold exists; the layout below is **Planned**.
+Where things live. Today only the scaffold and `internal/usage` exist; the rest of the layout below is **Planned**.
 
 ## Bird's eye view
 
@@ -30,7 +30,7 @@ Keep snapshots in memory by host, account and UTC month. Revalidate with the sto
 - `internal/config`: use `encoding/json` and `os.UserConfigDir()`. Key budgets by host and numeric user ID. Preserve other accounts on update. Treat an absent file as defaults and report invalid files without overwriting them.
 - `internal/tui`: handle keyboard and resize events with Bubble Tea. Keep report calculations in `internal/usage`.
 - `internal/github`: GitHub API calls through go-gh. Tests replace `api.ClientOptions.Transport` and serve files from `testdata/`.
-- `internal/usage`: aggregation. Pure functions with no API or I/O dependency; table-driven tests.
+- `internal/usage`: aggregation. Pure functions with no API or I/O dependency; table-driven tests. `Build` turns report rows into a monthly `Report` using exact decimals. `Report.Forecast` and `Report.Budget` derive the forecast and the local budget comparison without storing them in the report.
 - `internal/output`: JSON / CSV writers.
 - `testdata/`: sample API responses (JSON).
 

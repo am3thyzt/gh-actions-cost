@@ -2,7 +2,7 @@
 
 [English](../en/architecture.md)
 
-どこに何があるかをまとめます。今はひな形だけがあり、下の構成は **Planned（予定）** です。
+どこに何があるかをまとめます。今はひな形と `internal/usage` だけがあり、下の構成のそれ以外は **Planned（予定）** です。
 
 ## 全体像
 
@@ -30,7 +30,7 @@ internal/github → 月次明細 → internal/usage → Actions レポート
 - `internal/config`: `encoding/json` と `os.UserConfigDir()` を使います。ホスト・数値ユーザー ID ごとに予算を管理し、更新時は他のアカウントの設定を保持します。ファイルがなければ既定値を使い、不正なファイルは上書きせずエラーを示します。
 - `internal/tui`: Bubble Tea でキー入力と画面サイズ変更を処理します。集計は `internal/usage` に集約します。
 - `internal/github`: go-gh で GitHub API を呼ぶ。テストでは `api.ClientOptions.Transport` を差し替え、`testdata/` のファイルを返す。
-- `internal/usage`: 集計。API や I/O に依存しない純粋な関数で、テーブル駆動テスト。
+- `internal/usage`: 集計。API や I/O に依存しない純粋な関数で、テーブル駆動テスト。`Build` が明細を正確な小数のまま月次の `Report` にまとめます。`Report.Forecast` と `Report.Budget` は月末予測とローカル予算との比較を求め、レポートには保存しません。
 - `internal/output`: JSON・CSV の出力。
 - `testdata/`: API レスポンスのサンプル（JSON）。
 
