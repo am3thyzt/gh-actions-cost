@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -281,6 +282,8 @@ func TestAssetsAreLocal(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		// The SVG namespace is an identifier that is never fetched.
+		b = bytes.ReplaceAll(b, []byte(`"http://www.w3.org/2000/svg"`), nil)
 		if m := external.Find(b); m != nil {
 			t.Errorf("%s refers to %q", path, m)
 		}
