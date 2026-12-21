@@ -22,4 +22,6 @@ Target three direct Go dependencies for the first release. Keep go-gh for authen
 
 - **Cobra v1.10.2** (Apache-2.0) adds `spf13/pflag` (BSD-3-Clause) and, on Windows only, `inconshreveable/mousetrap` (Apache-2.0) to the build. With the CLI, settings, API client and exports, a stripped linux/amd64 binary grew from about 7.7 MB (scaffold) to 10.2 MB.
 
+- **Bubble Tea v2.4.1** (`charm.land/bubbletea/v2`, the latest stable release and its official module path; MIT) adds its Charm terminal modules `ultraviolet`, `colorprofile`, `x/ansi`, `x/term`, `x/termios` and `x/windows`, with `muesli/cancelreader`, `xo/terminfo`, `clipperhouse/displaywidth`, `clipperhouse/uax29`, `mattn/go-runewidth` (all MIT), `bits-and-blooms/bitset` and `golang.org/x/sync` (BSD-3-Clause). The TUI's `b` key uses go-gh's `browser` package, which adds `cli/browser` (BSD-2-Clause) and `google/shlex` (Apache-2.0). No other direct dependency was added: Lip Gloss and Bubbles are not used, and text width uses a small table instead of a width library. The stripped linux/amd64 binary grew from 10.2 MB to 12.3 MB. Known-vulnerability checks run in the `govulncheck` workflow.
+
 Use the standard library for JSON settings and HTTP. Two settings do not justify adding Viper. Draw terminal charts with Unicode and web charts with SVG. Ship everything in one binary per platform.

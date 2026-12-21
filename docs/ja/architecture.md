@@ -2,7 +2,7 @@
 
 [English](../en/architecture.md)
 
-どこに何があるかをまとめます。`cmd/`、`internal/config`、`internal/github`、`internal/usage`、`internal/output` は実装済みで、`internal/tui`、`internal/web`、`internal/i18n` は **Planned（予定）** です。
+どこに何があるかをまとめます。`cmd/`、`internal/config`、`internal/github`、`internal/usage`、`internal/output`、`internal/i18n`、`internal/tui` は実装済みで、`internal/web` は **Planned（予定）** です。
 
 ## 全体像
 
@@ -28,7 +28,8 @@ internal/github → 月次明細 → internal/usage → Actions レポート
 - `main.go`: `cmd.Execute()` を呼ぶだけ。gh-extension-precompile がルートを build するので、モジュールのルートに置く。
 - `cmd/`: Cobra でコマンドを構成し、通信前に明示指定を検証して、解決済みの `Options` を `run` に渡します。設定操作ではアカウント別の項目だけ本人確認が必要です。
 - `internal/config`: `encoding/json` と `os.UserConfigDir()` を使います。ホスト・数値ユーザー ID ごとに予算を管理し、更新時は他のアカウントの設定を保持します。ファイルがなければ既定値を使い、不正なファイルは上書きせずエラーを示します。
-- `internal/tui`: Bubble Tea でキー入力と画面サイズ変更を処理します。集計は `internal/usage` に集約します。
+- `internal/tui`: Bubble Tea のモデル。月のデータは `cmd` が渡す読み込み関数からだけ取得します（起動時、月の切り替え時、`r`）。タブ・指標・並べ替え・詳細表示はメモリ上のレポートを使い回します。集計は `internal/usage` に任せ、API の文字列に含まれる制御文字はエスケープします。東アジアの全角文字の幅は独自の表で数えます（幅が曖昧な文字は 1 桁）。テストでは架空のレポートでモデルを動かし、120×36、80×24、最小の 60×16 で全画面を確認します。
+- `internal/i18n`: 英語・日本語のカタログ（名前付きプレースホルダーを持つ埋め込み JSON）。予定の Web 画面と共有します。表示用の書式（米ドルは小数第 2 位まで四捨五入）もここにあります。
 - `internal/github`: go-gh で GitHub API を呼ぶ。`Client.Account` はログイン情報を 1 回だけ取得します。`Client.Usage` はスナップショットをメモリに保持し（取得時点で当月なら 15 分、締まった月なら 24 時間、部分的なスナップショットは 1 分）、同じオリジンの次ページだけをたどり、ETag で再検証します。2 ページ目以降の失敗、読めない行、別オリジンへのリンクはギャップコード付きの部分的なレポートにします。取得中にキャンセルされた場合はコンテキストのエラーを返し、何もキャッシュしません。JSON の数値でない数値項目は不明な値として残します。go-gh のデバッグログとディスクキャッシュは無効にし、レスポンス本文をログやディスクに残しません。テストでは `api.ClientOptions.Transport` を差し替え、`internal/github/testdata/` のファイルを返す。
 - `internal/usage`: 集計。API や I/O に依存しない純粋な関数で、テーブル駆動テスト。`Build` が明細を正確な小数のまま月次の `Report` にまとめます。`Report.Forecast` と `Report.Budget` は月末予測とローカル予算との比較を求め、レポートには保存しません。
 - `internal/output`: レポートから出力用の `Document` を 1 つ作り、JSON または CSV で書き出す。両形式の内容は一致する。
@@ -42,6 +43,6 @@ internal/github → 月次明細 → internal/usage → Actions レポート
 
 ## 対話画面
 
-コマンドが集計結果とサーバーの起動・終了を管理します。`internal/tui` と `internal/web` は同じ集計結果を参照し、更新成功時に差し替えます。更新失敗時は前回の表示にその旨を明記します。Web 資材と `internal/i18n` の共通翻訳 JSON は `go:embed` で同梱します。認証情報は Go 側だけで扱い、テストには架空のデータを使います。
+コマンドが集計結果とサーバーの起動・終了を管理します。`internal/tui`（今後は `internal/web` も）はクライアントのキャッシュを通じて同じ集計結果を参照し、更新成功時に差し替えます。更新失敗時は前回の表示にその旨を明記します。Web 資材と `internal/i18n` の共通翻訳 JSON は `go:embed` で同梱します。認証情報は Go 側だけで扱い、テストには架空のデータを使います。
 
 [機能仕様](specification.md)と[設計判断](decisions.md)も参照してください。
