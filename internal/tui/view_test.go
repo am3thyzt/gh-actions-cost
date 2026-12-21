@@ -170,12 +170,21 @@ func TestDayStatesInDaily(t *testing.T) {
 		}
 	}
 	// Future days are blank in the chart, never zero.
-	chart := strings.Split(s, "\n")[3:11]
-	for _, l := range chart {
+	rows := 0
+	for _, l := range strings.Split(s, "\n") {
+		if !strings.Contains(l, " │") && !strings.Contains(l, " ┤") {
+			continue
+		}
 		r := []rune(l)
-		if len(r) > 40 && strings.TrimSpace(string(r[34:110])) != "" {
+		cells := plotCells(t, string(r[2:len(r)-2])) // inside the border
+		cols := newDayColumns(30, len(cells))
+		if rest := strings.TrimSpace(string(cells[cols.x(10):])); rest != "" {
 			t.Errorf("future columns drawn: %q", l)
 		}
+		rows++
+	}
+	if rows < 4 {
+		t.Errorf("only %d chart rows:\n%s", rows, s)
 	}
 }
 

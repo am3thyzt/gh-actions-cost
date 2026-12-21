@@ -1,8 +1,15 @@
 package tui
 
 import (
+	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/am3thyzt/gh-actions-cost/internal/i18n"
 
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 )
@@ -19,10 +26,99 @@ func dec(t *testing.T, s string) usage.NullDecimal {
 
 func pt(t *testing.T, v string, started, empty bool) point {
 	t.Helper()
-	return point{value: usage.Measure{Value: dec(t, v).Decimal}, started: started, empty: empty}
+	d := dec(t, v).Decimal
+	return point{value: usage.Measure{Value: d}, started: started, empty: empty, zero: started && !empty && d.Sign() == 0}
 }
 
-func TestBarsMarkEveryDayState(t *testing.T) {
+// days returns n started days valued by f, numbered from 1.
+func days(t *testing.T, n int, f func(i int) string) []point {
+	t.Helper()
+	ps := make([]point, n)
+	for i := range ps {
+		ps[i] = pt(t, f(i), true, false)
+		ps[i].day = i + 1
+	}
+	return ps
+}
+
+// body splits plot output into the plot rows, the axis line and the date
+// line, without styles.
+func body(t *testing.T, lines []string) (rows []string, rule, dates string) {
+	t.Helper()
+	if len(lines) < 3 {
+		t.Fatalf("too few lines: %q", lines)
+	}
+	for _, l := range lines[:len(lines)-2] {
+		rows = append(rows, stripStyles(l))
+	}
+	return rows, stripStyles(lines[len(lines)-2]), stripStyles(lines[len(lines)-1])
+}
+
+// plotCells returns the plot columns of a row, after the value axis.
+func plotCells(t *testing.T, row string) []rune {
+	t.Helper()
+	r := []rune(row)
+	for i, c := range r {
+		if c == '│' || c == '┤' || c == '└' {
+			return r[i+1:]
+		}
+	}
+	t.Fatalf("no value axis in %q", row)
+	return nil
+}
+
+func TestNiceScale(t *testing.T) {
+	cent := dec(t, "0.01").Decimal
+	one := usage.NewDecimal(1)
+	for _, c := range []struct {
+		hi        string
+		most      int
+		unit      usage.Decimal
+		step      string
+		top       string
+		intervals int
+	}{
+		{"345", 2, one, "200", "400", 2},
+		{"345", 4, one, "100", "400", 4},
+		{"860", 8, one, "200", "1000", 5},
+		{"0", 3, one, "1", "1", 1},            // all zeros: one unit
+		{"0.4", 3, one, "1", "1", 1},          // fractional minutes: whole ticks
+		{"0.003", 3, cent, "0.01", "0.01", 1}, // tiny amounts: one cent
+		{"2.07", 3, cent, "1", "3", 3},
+		{"0.07", 3, cent, "0.05", "0.1", 2}, // never 0.025, which rounds to $0.03
+		{"1234567", 5, one, "250000", "1250000", 5},
+	} {
+		s := niceScale(dec(t, c.hi).Decimal, c.most, c.unit)
+		if s.step.String() != c.step || s.top.String() != c.top || s.n != c.intervals {
+			t.Errorf("niceScale(%s, %d) = step %s top %s n %d, want %s %s %d", c.hi, c.most, s.step, s.top, s.n, c.step, c.top, c.intervals)
+		}
+	}
+}
+
+// Ticks always reach the largest value, stay within the requested count
+// and never repeat once rounded for display.
+func TestNiceScaleLabelsAreDistinct(t *testing.T) {
+	cent := dec(t, "0.01").Decimal
+	for cents := int64(0); cents <= 5000; cents += 7 {
+		hi, _ := usage.NewDecimal(cents).Quo(usage.NewDecimal(100))
+		for most := 1; most <= 8; most++ {
+			s := niceScale(hi, most, cent)
+			if s.top.Cmp(hi) < 0 || s.n < 1 || s.n > most && hi.Sign() > 0 {
+				t.Fatalf("niceScale(%s, %d) = top %s n %d", hi, most, s.top, s.n)
+			}
+			seen := map[string]bool{}
+			for k := 0; k <= s.n; k++ {
+				l := i18n.USD(s.step.Mul(usage.NewDecimal(int64(k))))
+				if seen[l] {
+					t.Fatalf("niceScale(%s, %d): label %s repeats", hi, most, l)
+				}
+				seen[l] = true
+			}
+		}
+	}
+}
+
+func TestPlotMarksEveryDayState(t *testing.T) {
 	ps := []point{
 		pt(t, "8", true, false),    // top of the scale
 		pt(t, "0.01", true, false), // tiny but positive
@@ -31,52 +127,265 @@ func TestBarsMarkEveryDayState(t *testing.T) {
 		{value: usage.Measure{Unknown: true}, started: true},
 		pt(t, "0", false, false), // not started: blank
 	}
-	lines := bars(ps, 2, 6, 1)
-	if len(lines) != 3 {
-		t.Fatalf("lines = %d, want 2 rows and an axis", len(lines))
+	for i := range ps {
+		ps[i].day = i + 1
 	}
-	bottom := []rune(stripStyles(lines[1]))
+	ps[1].provisional = true
+	lines, compact := plot(chartSpec{points: ps, sel: 1, unit: " min"}, 30, 5)
+	if compact || len(lines) != 5 {
+		t.Fatalf("compact %t, %d lines: %q", compact, len(lines), lines)
+	}
+	rows, rule, dates := body(t, lines)
+	bottom := plotCells(t, rows[len(rows)-1])
+	cols := newDayColumns(len(ps), len(bottom))
 	want := []rune{'█', '▁', markZero, markEmpty, markUnknown, ' '}
 	for i, r := range want {
-		if bottom[i] != r {
-			t.Errorf("day %d bottom = %q, want %q (row %q)", i, bottom[i], r, string(bottom))
+		if got := bottom[cols.x(i)]; got != r {
+			t.Errorf("day %d bottom = %q, want %q (row %q)", i+1, got, r, string(bottom))
 		}
 	}
-	if top := []rune(stripStyles(lines[0])); top[0] != '█' || top[1] != ' ' {
-		t.Errorf("top row = %q", string(top))
+	if !strings.Contains(lines[len(lines)-3], sgrCyan+"▁") {
+		t.Errorf("selected bar is not highlighted: %q", lines[len(lines)-3])
 	}
-	if !strings.Contains(lines[1], accent("▁")) {
-		t.Errorf("selected day is not highlighted: %q", lines[1])
+	if r := plotCells(t, rule); r[cols.x(1)] != markProvisional {
+		t.Errorf("provisional day not marked on the axis line: %q", rule)
 	}
-	if axis := []rune(stripStyles(lines[2])); len(axis) < 2 || axis[1] != '▲' {
-		t.Errorf("axis = %q", axis)
+	if r := []rune(dates); !strings.ContainsRune(dates, markSelected) || r[strings.IndexRune(string(r), markSelected)] != markSelected {
+		t.Errorf("no caret: %q", dates)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(rule), "0 min └") {
+		t.Errorf("axis line lacks zero: %q", rule)
 	}
 }
 
-func TestBarsAllZeroDrawsNoBars(t *testing.T) {
-	lines := bars([]point{pt(t, "0", true, false), pt(t, "0", true, false)}, 3, 4, -1)
-	for _, l := range lines[:2] {
-		if strings.TrimSpace(stripStyles(l)) != "" {
+func TestPlotAllZerosDrawsNoBars(t *testing.T) {
+	ps := days(t, 30, func(int) string { return "0" })
+	lines, _ := plot(chartSpec{points: ps, sel: -1, unit: " min"}, 60, 8)
+	rows, rule, _ := body(t, lines)
+	for _, l := range rows[:len(rows)-1] {
+		if strings.TrimSpace(string(plotCells(t, l))) != "" {
 			t.Errorf("row %q should be empty", l)
 		}
 	}
-	if got := stripStyles(lines[2]); !strings.Contains(got, "_") {
-		t.Errorf("bottom row %q should mark zeros", got)
+	if !strings.ContainsRune(rows[len(rows)-1], markZero) {
+		t.Errorf("bottom row %q should mark zeros", rows[len(rows)-1])
+	}
+	if !strings.Contains(rows[0], "1 min ┤") || !strings.Contains(rule, "0 min └") {
+		t.Errorf("all zeros need a one-unit scale:\n%s", strings.Join(append(rows, rule), "\n"))
 	}
 }
 
-func TestAxis(t *testing.T) {
-	got := stripStyles(axis(30, 2, 9))
-	for _, label := range []string{"1", "5", "15", "20", "25", "30"} {
-		if !strings.Contains(got, label) {
-			t.Errorf("axis %q lacks %s", got, label)
+// Every value of a spike month stays visible, and the scale tops out
+// above the spike with a round number.
+func TestPlotLargeSpike(t *testing.T) {
+	ps := days(t, 31, func(i int) string {
+		if i == 15 {
+			return "50000"
+		}
+		return "1"
+	})
+	lines, _ := plot(chartSpec{points: ps, sel: 15, unit: " min"}, 80, 12)
+	rows, _, _ := body(t, lines)
+	bottom := plotCells(t, rows[len(rows)-1])
+	cols := newDayColumns(31, len(bottom))
+	for i := range ps {
+		if bottom[cols.x(i)] == ' ' {
+			t.Errorf("day %d vanished: %q", i+1, string(bottom))
 		}
 	}
-	if []rune(got)[18] != '▲' {
-		t.Errorf("caret not under day 10: %q", got)
+	if !strings.HasPrefix(strings.TrimSpace(rows[0]), "50,000 min ┤") {
+		t.Errorf("top tick = %q", rows[0])
 	}
-	if strings.Contains(got, "10") {
-		t.Errorf("label 10 overlaps the caret: %q", got)
+}
+
+func TestPlotSmallUSD(t *testing.T) {
+	ps := days(t, 28, func(i int) string { return []string{"0.001", "0.004", "0"}[i%3] })
+	lines, _ := plot(chartSpec{points: ps, sel: 0, usd: true}, 60, 6)
+	rows, rule, _ := body(t, lines)
+	if !strings.Contains(rows[0], "$0.01 ┤") || !strings.Contains(rule, "$0.00 └") {
+		t.Errorf("ticks:\n%s\n%s", strings.Join(rows, "\n"), rule)
+	}
+	all := strings.Join(rows, "\n")
+	for _, bad := range []string{"$0.001", "$0.004", "$0.005"} {
+		if strings.Contains(all, bad) {
+			t.Errorf("tick %s is finer than a cent", bad)
+		}
+	}
+	bottom := plotCells(t, rows[len(rows)-1])
+	if cols := newDayColumns(28, len(bottom)); bottom[cols.x(0)] == ' ' || bottom[cols.x(0)] == markZero {
+		t.Errorf("tiny amounts are not visible: %q", string(bottom))
+	}
+}
+
+// Short and long months spread across the plot with readable dates:
+// the first and last days are labeled, labels never touch and stay in
+// date order, and future days stay blank.
+func TestPlotDateAxis(t *testing.T) {
+	for _, n := range []int{28, 29, 30, 31} {
+		for _, w := range []int{40, 56, 76, 116, 216} {
+			ps := days(t, n, func(i int) string { return strconv.Itoa(i % 7) })
+			for i := n - 5; i < n; i++ {
+				ps[i] = point{day: i + 1}
+			}
+			for _, c := range []struct {
+				sel  int
+				line bool
+			}{{0, false}, {n - 6, false}, {n - 1, false}, {0, true}, {n - 6, true}, {n - 1, true}} {
+				sel := c.sel
+				lines, compact := plot(chartSpec{points: ps, sel: sel, line: c.line, unit: " min"}, w, 10)
+				rows, rule, dates := body(t, lines)
+				name := fmt.Sprintf("%d days in %d columns, day %d selected, line %t", n, w, sel+1, c.line)
+				for _, l := range append(append(rows, rule), dates) {
+					if width(l) > w {
+						t.Errorf("%s: line wider than the plot: %q", name, l)
+					}
+				}
+				if compact {
+					t.Errorf("%s: the value axis should fit", name)
+					continue
+				}
+				pw := len(plotCells(t, rows[0]))
+				cols := newDayColumns(n, pw)
+				for i := 1; i < n && pw >= 2*n-1; i++ {
+					if gap := cols.x(i) - cols.x(i-1) - cols.bw; gap < 1 {
+						t.Errorf("%s: days %d and %d touch", name, i, i+1)
+					}
+				}
+				if cols.x(n-1)+cols.bw != pw {
+					t.Errorf("%s: last day ends at %d of %d", name, cols.x(n-1)+cols.bw, pw)
+				}
+				axis := dateLabels(ps, cols, sel)
+				prevEnd, prevDay := -2, 0
+				sorted := append([]dateLabel(nil), axis.labels...)
+				sortLabels(sorted)
+				for _, l := range sorted {
+					d, _ := strconv.Atoi(l.text)
+					if l.start <= prevEnd || d <= prevDay {
+						t.Errorf("%s: label %q touches or precedes the previous one: %q", name, l.text, dates)
+					}
+					prevEnd, prevDay = l.start+len(l.text), d
+				}
+				has := map[string]bool{}
+				for _, l := range axis.labels {
+					has[l.text] = true
+				}
+				for _, d := range []int{1, n} {
+					if d-1 != sel && !has[strconv.Itoa(d)] {
+						t.Errorf("%s: day %d is not labeled: %q", name, d, dates)
+					}
+				}
+				if axis.caret != cols.center(sel) {
+					t.Errorf("%s: caret at %d, want %d", name, axis.caret, cols.center(sel))
+				}
+				for _, row := range rows {
+					c := plotCells(t, row)
+					if s := strings.TrimSpace(string(c[cols.x(n-5):])); s != "" {
+						t.Errorf("%s: future days drawn: %q", name, row)
+					}
+				}
+			}
+		}
+	}
+}
+
+func sortLabels(ls []dateLabel) {
+	for i := range ls {
+		for j := i + 1; j < len(ls); j++ {
+			if ls[j].start < ls[i].start {
+				ls[i], ls[j] = ls[j], ls[i]
+			}
+		}
+	}
+}
+
+// The chart always fills the lines it is given, at any height.
+func TestPlotHeight(t *testing.T) {
+	ps := days(t, 30, func(i int) string { return strconv.Itoa(i * 3) })
+	for h := 2; h <= 60; h++ {
+		for _, line := range []bool{false, true} {
+			lines, _ := plot(chartSpec{points: ps, sel: 3, line: line, unit: " min"}, 70, h)
+			if len(lines) != h {
+				t.Errorf("height %d (line %t): %d lines", h, line, len(lines))
+			}
+		}
+	}
+	// One row: the top tick on the row; zero and the provisional day on
+	// the date line, which also serves as the axis.
+	ps[20].provisional = true
+	lines, _ := plot(chartSpec{points: ps, sel: 3, unit: " min"}, 70, 2)
+	dates := stripStyles(lines[1])
+	if !strings.Contains(stripStyles(lines[0]), "┤") || !strings.HasPrefix(strings.TrimSpace(dates), "0 min") ||
+		!strings.ContainsRune(dates, markProvisional) {
+		t.Errorf("one-row chart: %q", lines)
+	}
+}
+
+// When the value axis would leave less than a column per day, the chart
+// keeps the days and leaves the axis out.
+func TestPlotCompact(t *testing.T) {
+	ps := days(t, 31, func(i int) string { return strconv.Itoa(1000 * i) })
+	lines, compact := plot(chartSpec{points: ps, sel: 3, unit: " min"}, 36, 6)
+	if !compact {
+		t.Fatalf("not compact: %q", lines)
+	}
+	for _, l := range lines {
+		if strings.ContainsAny(l, "┤└") || strings.Contains(l, "min") {
+			t.Errorf("compact chart has an axis: %q", l)
+		}
+	}
+}
+
+func TestPlotLine(t *testing.T) {
+	// Running totals: 10, 20, 30, unknown from day 4, then not started.
+	ps := days(t, 6, func(i int) string { return strconv.Itoa(10 * (i + 1)) })
+	ps[3].value = usage.Measure{Unknown: true}
+	ps[4].value = usage.Measure{Unknown: true}
+	ps[5] = point{day: 6}
+	lines, _ := plot(chartSpec{points: ps, sel: 2, line: true, unit: " min"}, 40, 8)
+	rows, _, _ := body(t, lines)
+	pw := len(plotCells(t, rows[0]))
+	cols := newDayColumns(len(ps), pw)
+	braille := func(c rune) bool { return c >= 0x2800 && c <= 0x28ff }
+	var dots, points int
+	for _, row := range rows {
+		cells := plotCells(t, row)
+		for c, ch := range cells {
+			switch {
+			case braille(ch) && c > cols.center(2):
+				t.Errorf("line continues past the last known day: %q", row)
+			case braille(ch):
+				dots++
+			case ch == markPoint:
+				points++
+				if c != cols.center(2) {
+					t.Errorf("selected point at column %d, want %d", c, cols.center(2))
+				}
+			}
+		}
+	}
+	if dots == 0 || points != 1 {
+		t.Errorf("dots %d, points %d:\n%s", dots, points, strings.Join(rows, "\n"))
+	}
+	bottom := plotCells(t, rows[len(rows)-1])
+	if bottom[cols.center(3)] != markUnknown || bottom[cols.center(5)] != ' ' {
+		t.Errorf("bottom row %q", string(bottom))
+	}
+	if !strings.Contains(lines[0]+strings.Join(lines, ""), accent(string(markPoint))) {
+		t.Error("selected point is not highlighted")
+	}
+}
+
+// A single known day is still drawn on its own.
+func TestPlotLineOnePoint(t *testing.T) {
+	ps := []point{pt(t, "5", true, false), {day: 2}}
+	ps[0].day = 1
+	for _, sel := range []int{0, 1} {
+		lines, _ := plot(chartSpec{points: ps, sel: sel, line: true, unit: " min"}, 40, 6)
+		rows, _, _ := body(t, lines)
+		got := strings.Join(rows, "")
+		if !strings.ContainsAny(got, "●⠁⠂⠄⡀⠈⠐⠠⢀") {
+			t.Errorf("sel %d: the only point is missing:\n%s", sel, strings.Join(rows, "\n"))
+		}
 	}
 }
 
@@ -90,6 +399,165 @@ func TestProgressIsCappedAt100(t *testing.T) {
 	} {
 		if got := progress(dec(t, in).Decimal, 10); got != want {
 			t.Errorf("progress(%s) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// chartBox returns the lines of the first chart box on the screen: from
+// its top border to its bottom border, without styles.
+func chartBox(t *testing.T, s, title string) []string {
+	t.Helper()
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if out == nil && !strings.Contains(l, title) {
+			continue
+		}
+		out = append(out, l)
+		if len(out) > 1 && (strings.Contains(l, "╰") || strings.Contains(l, "┗")) {
+			// Cut off a list beside the chart.
+			w := 0
+			for _, r := range out[0] {
+				w += runeWidth(r)
+				if r == '╮' || r == '┓' {
+					break
+				}
+			}
+			for i, l := range out {
+				col := 0
+				for j, r := range l {
+					if col >= w {
+						l = l[:j]
+						break
+					}
+					col += runeWidth(r)
+				}
+				out[i] = l
+			}
+			return out
+		}
+	}
+	t.Fatalf("no chart %q:\n%s", title, s)
+	return nil
+}
+
+// At every size of the matrix, in both languages, every chart has a value
+// axis with units and zero, dates spread across its width and the
+// selected day marked.
+func TestChartsAtEverySize(t *testing.T) {
+	for _, lang := range i18n.Langs() {
+		cat, err := i18n.Load(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, size := range layoutSizes {
+			for _, keys := range [][]string{{"1"}, {"2"}, {"g", "2"}, {"m", "2"}, {"m", "g", "1"}, {"3", "enter"}} {
+				name := fmt.Sprintf("%s %dx%d %v", lang, size[0], size[1], keys)
+				m, _ := newTestModel(t, lang, size[0], size[1])
+				press(m, keys...)
+				s := screen(m)
+				title := m.metricLabel()
+				if !strings.Contains(s, title) {
+					if keys[0] == "1" && size[1] < 24 {
+						continue // short Overview keeps the totals and may drop the chart
+					}
+					t.Errorf("%s: no chart:\n%s", name, s)
+					continue
+				}
+				box := chartBox(t, s, title)
+				all := strings.Join(box, "\n")
+				if !strings.Contains(box[0], cat.T("chart.selected", "date", cat.Date(time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)), "value", "")) {
+					t.Errorf("%s: title lacks the selected day: %q", name, box[0])
+				}
+				zero := "0 " + cat.T("unit.minutes")
+				if slices.Contains(keys, "m") {
+					zero = "$0.00"
+				}
+				if !strings.Contains(all, zero) || !strings.Contains(all, "┤") {
+					t.Errorf("%s: no value axis with %q:\n%s", name, zero, all)
+				}
+				dates := []rune(box[len(box)-2])
+				caret := slices.Index(dates, markSelected)
+				last := strings.LastIndex(string(dates), "30")
+				if caret < 0 || last < 0 {
+					t.Errorf("%s: date line %q lacks the caret or day 30", name, string(dates))
+					continue
+				}
+				// Day 30 sits near the right edge, so the month fills the plot.
+				if w := len(dates); utf8.RuneCountInString(string(dates)[:last]) < w*8/10 {
+					t.Errorf("%s: day 30 at column %d of %d: %q", name, utf8.RuneCountInString(string(dates)[:last]), w, string(dates))
+				}
+			}
+		}
+	}
+}
+
+// Sorting a list never reorders the chart: it stays in date order and
+// marks the same day.
+func TestSortingKeepsChartOrder(t *testing.T) {
+	for _, keys := range [][]string{{"2"}, {"g", "2"}, {"m", "2"}} {
+		m, _ := newTestModel(t, "en", 120, 36)
+		press(m, keys...)
+		before := chartBox(t, screen(m), m.metricLabel())
+		pointsBefore := describe(m.dayPoints())
+		press(m, "s")
+		if !m.sortByMetric {
+			t.Fatal("s did not sort by the metric")
+		}
+		after := chartBox(t, screen(m), m.metricLabel())
+		if got := describe(m.dayPoints()); got != pointsBefore {
+			t.Errorf("%v: sorting changed the points:\n%s\n%s", keys, pointsBefore, got)
+		}
+		// The bars and the value axis stay; only the title and the marker
+		// follow the selected day. A line also moves its selected point.
+		mask := func(ls []string) string {
+			return strings.Map(func(r rune) rune {
+				if r == markPoint || r >= 0x2800 && r <= 0x28ff {
+					return '.'
+				}
+				return r
+			}, strings.Join(ls[1:len(ls)-3], "\n"))
+		}
+		if mask(before) != mask(after) || !m.cumulative && strings.Join(before[1:len(before)-3], "\n") != strings.Join(after[1:len(after)-3], "\n") {
+			t.Errorf("%v: sorting changed the chart:\n%s\n---\n%s", keys, strings.Join(before, "\n"), strings.Join(after, "\n"))
+		}
+		// Moving the selection in the sorted list moves the marker to
+		// that day, not to a position in the list.
+		press(m, "home")
+		sel := m.selectedDay()
+		box := chartBox(t, screen(m), m.metricLabel())
+		dates := []rune(box[len(box)-2])
+		inner := []rune(box[1])
+		pw := len(plotCells(t, string(inner[2:len(inner)-2])))
+		off := len(dates) - 2 - pw // the value axis and the border
+		cols := newDayColumns(30, pw)
+		if got := slices.Index(dates, markSelected) - off; got != cols.center(sel) {
+			t.Errorf("%v: caret at %d, want day %d at %d: %q", keys, got, sel+1, cols.center(sel), string(dates))
+		}
+	}
+}
+
+// describe lists points by value and state, for comparisons.
+func describe(ps []point) string {
+	var b strings.Builder
+	for _, p := range ps {
+		fmt.Fprintf(&b, "%d=%s/%t%t%t%t%t ", p.day, p.value.Value, p.value.Unknown, p.started, p.empty, p.zero, p.provisional)
+	}
+	return b.String()
+}
+
+// Extreme values stay within the plot: a huge value falls back to the
+// compact chart, and a negative value draws nothing below zero.
+func TestPlotExtremeValues(t *testing.T) {
+	ps := days(t, 30, func(i int) string { return []string{"1e100", "-5", "3"}[i%3] })
+	for _, line := range []bool{false, true} {
+		lines, compact := plot(chartSpec{points: ps, sel: 1, line: line, unit: " min"}, 60, 8)
+		if len(lines) != 8 || !compact {
+			t.Errorf("line %t: compact %t, %d lines", line, compact, len(lines))
+		}
+		for _, l := range lines {
+			if width(l) > 60 {
+				t.Errorf("line %t: %q is wider than the plot", line, stripStyles(l))
+			}
 		}
 	}
 }

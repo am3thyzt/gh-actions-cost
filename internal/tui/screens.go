@@ -100,13 +100,20 @@ func (m *Model) costPageRows() int {
 	return listRows(l.tableH, l.hintLines())
 }
 
-// chart draws the daily series ps in a box with rows of bars, which
-// is a one-line sparkline when rows is 1. focused marks a chart that
-// shares the focused list's selection.
-func (m *Model) chart(title string, ps []point, sel, w, rows int, focused bool) []string {
-	lines := bars(ps, max(1, rows), w-4, sel)
-	if top := scaleMax(ps); top.Sign() > 0 {
+// chart draws the daily series ps in a box w columns wide and h lines
+// high: bars for daily values, a line for running totals. The title gives
+// the selected day's exact value, and the largest value when the value
+// axis does not fit. focused marks a chart that shares the focused list's
+// selection.
+func (m *Model) chart(title string, ps []point, sel, w, h int, focused bool) []string {
+	spec := chartSpec{points: ps, sel: sel, line: m.cumulative, usd: m.metric == metricNet,
+		unit: " " + m.cat.T("unit.minutes")}
+	lines, compact := plot(spec, w-4, boxLines(max(chartBoxMin, h)))
+	if top := scaleMax(ps); compact && top.Sign() > 0 {
 		title += " · " + m.cat.T("chart.max", "value", m.metricValue(usage.Measure{Value: top}))
+	}
+	if r := m.report(); sel >= 0 && sel < len(ps) && ps[sel].started && r != nil && sel < len(r.Days) {
+		title += " · " + m.cat.T("chart.selected", "date", m.cat.Date(r.Days[sel].Date), "value", m.metricValue(ps[sel].value))
 	}
 	return panelBox(title, lines, w, focused, "")
 }
@@ -117,7 +124,7 @@ func (m *Model) chart(title string, ps []point, sel, w, rows int, focused bool) 
 func (m *Model) chartAndList(p pair, title string, ps []point, sel int, list []string, focused bool) []string {
 	var out []string
 	if p.chartH > 0 {
-		out = m.chart(title, ps, sel, p.chartW, chartBarRows(p.chartH), focused)
+		out = m.chart(title, ps, sel, p.chartW, p.chartH, focused)
 	}
 	if p.beside {
 		return beside(out, list, p.chartW)
@@ -147,7 +154,7 @@ func (m *Model) overviewBody(w, h int) []string {
 		}
 		out := beside(box(m.cat.T("overview.this_month"), summary, lw), box(m.topTitle(), top, w-lw), lw)
 		if rest := h - len(out); rest >= chartBoxMin {
-			out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, chartBarRows(rest), false)...)
+			out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, rest, false)...)
 		}
 		return out
 	}
@@ -166,7 +173,7 @@ func (m *Model) overviewBody(w, h int) []string {
 			topH = 0
 		}
 	}
-	out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, chartBarRows(rest-topH), false)...)
+	out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, rest-topH, false)...)
 	if topH > 0 {
 		out = append(out, box(m.topTitle(), m.topRepoLines(topH-2, w-4), w)...)
 	}
@@ -311,8 +318,7 @@ func (m *Model) topRepoLines(n, w int) []string {
 // dayPoints returns the report's daily series in the active metric.
 func (m *Model) dayPoints() []point {
 	r := m.report()
-	vals, ok := m.series(r.Days, func(i int) usage.Totals { return r.Days[i].Totals })
-	return points(vals, ok, func(i int) bool { return r.Days[i].Empty() })
+	return m.chartPoints(r.Days, func(i int) usage.Totals { return r.Days[i].Totals }, func(i int) bool { return r.Days[i].Empty() })
 }
 
 // --- Daily ---
@@ -324,8 +330,8 @@ func (m *Model) dailyBody(w, h int) []string {
 	r := m.report()
 	p := m.dailyPair(w, h)
 	dayTotals := func(i int) usage.Totals { return r.Days[i].Totals }
-	mins, ok := m.seriesOf(metricMinutes, r.Days, dayTotals)
-	nets, _ := m.seriesOf(metricNet, r.Days, dayTotals)
+	mins, ok := seriesOf(metricMinutes, m.cumulative, r.Days, dayTotals)
+	nets, _ := seriesOf(metricNet, m.cumulative, r.Days, dayTotals)
 	cum := ""
 	if m.cumulative {
 		cum = m.cat.T("column.cumulative_suffix")
@@ -473,8 +479,7 @@ func (m *Model) repoDetailBody(w, h int) []string {
 		return []string{faint(m.cat.T("repos.none"))}
 	}
 	r := m.report()
-	vals, ok := m.series(r.Days, func(i int) usage.Totals { return rp.Daily[i] })
-	ps := points(vals, ok, func(i int) bool { return rp.Daily[i].Rows == 0 })
+	ps := m.chartPoints(r.Days, func(i int) usage.Totals { return rp.Daily[i] }, func(i int) bool { return rp.Daily[i].Rows == 0 })
 	p := m.repoTrendPair(w, h)
 	header := " " + padRight(m.cat.T("column.date"), colDate) + " " +
 		padLeft(m.cat.T("column.minutes"), colNum) + " " + padLeft(m.cat.T("column.net"), colNum)

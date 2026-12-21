@@ -190,11 +190,11 @@ func (m *Model) skuLen() int { return len(m.costRows()) }
 // cumulative is set. ok is false for days that have not started, which
 // must be left blank rather than drawn as zero.
 func (m *Model) series(days []usage.Day, totals func(i int) usage.Totals) (vals []usage.Measure, ok []bool) {
-	return m.seriesOf(m.metric, days, totals)
+	return seriesOf(m.metric, m.cumulative, days, totals)
 }
 
-// seriesOf is series for metric met.
-func (m *Model) seriesOf(met metric, days []usage.Day, totals func(i int) usage.Totals) (vals []usage.Measure, ok []bool) {
+// seriesOf is series for metric met, running when cumulative is set.
+func seriesOf(met metric, cumulative bool, days []usage.Day, totals func(i int) usage.Totals) (vals []usage.Measure, ok []bool) {
 	vals = make([]usage.Measure, len(days))
 	ok = make([]bool, len(days))
 	var run usage.Measure
@@ -207,7 +207,7 @@ func (m *Model) seriesOf(met metric, days []usage.Day, totals func(i int) usage.
 		if !days[i].Known() {
 			continue
 		}
-		if m.cumulative {
+		if cumulative {
 			run.Value = run.Value.Add(v.Value)
 			run.Unknown = run.Unknown || v.Unknown
 			v = run
@@ -215,4 +215,24 @@ func (m *Model) seriesOf(met metric, days []usage.Day, totals func(i int) usage.
 		vals[i], ok[i] = v, true
 	}
 	return vals, ok
+}
+
+// chartPoints returns the chart points of days in the active metric, daily
+// or running. totals gives a day's totals and empty reports a day without
+// rows. Points stay in date order whatever the list order.
+func (m *Model) chartPoints(days []usage.Day, totals func(i int) usage.Totals, empty func(i int) bool) []point {
+	vals, ok := m.series(days, totals)
+	own, _ := seriesOf(m.metric, false, days, totals)
+	ps := make([]point, len(days))
+	for i := range days {
+		ps[i].day = days[i].Date.UTC().Day()
+		if !ok[i] {
+			continue
+		}
+		e := empty(i)
+		ps[i].value, ps[i].started, ps[i].empty = vals[i], true, e
+		ps[i].zero = !e && !own[i].Unknown && own[i].Value.Sign() == 0
+		ps[i].provisional = days[i].Status == usage.DayProvisional
+	}
+	return ps
 }
