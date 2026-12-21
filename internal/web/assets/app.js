@@ -31,7 +31,33 @@
     $("title").textContent = t(msgs, "web.title");
     $("month").textContent = t(msgs, "header.month", { month: boot.month });
     $("note").textContent = t(msgs, "web.placeholder");
-    state.textContent = "";
+    state.textContent = t(msgs, "state.loading", { month: boot.month });
+
+    let report;
+    try {
+      report = await getJSON("/api/report?month=" + encodeURIComponent(boot.month));
+    } catch (err) {
+      state.textContent = t(msgs, "state.failed", { month: boot.month }) + ": " + err.message;
+      state.className = "warn";
+      return;
+    }
+    const unknown = t(msgs, "value.unknown");
+    $("label-minutes").textContent = t(msgs, "summary.minutes");
+    $("value-minutes").textContent = report.display.runnerMinutes ?? unknown;
+    $("label-net").textContent = t(msgs, "summary.net");
+    $("value-net").textContent = report.display.netCost ?? unknown;
+    $("summary").hidden = false;
+
+    const read = report.fetchedAt ? report.fetchedAt.slice(11, 16) + " UTC" : "";
+    if (report.stale) {
+      state.textContent = t(msgs, "warn.stale", { time: read, error: report.staleError ? report.staleError.message : "" });
+      state.className = "warn";
+    } else if (report.report.meta.status === "partial") {
+      state.textContent = t(msgs, "warn.partial");
+      state.className = "warn";
+    } else {
+      state.textContent = read ? t(msgs, "status.read_at", { time: read }) : "";
+    }
   } catch (err) {
     state.textContent = err.message;
     state.className = "warn";

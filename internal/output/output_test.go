@@ -397,3 +397,18 @@ func TestSafeText(t *testing.T) {
 		}
 	}
 }
+
+func TestNewTotalsKeepsUnknownValuesNil(t *testing.T) {
+	got := NewTotals(usage.Totals{
+		Minutes:    usage.Measure{Value: usage.NewDecimal(12)},
+		Net:        usage.Measure{Unknown: true},
+		Rows:       3,
+		Incomplete: true,
+	})
+	if got.RunnerMinutes == nil || got.RunnerMinutes.String() != "12" || got.NetAmount != nil || got.Rows != 3 || !got.Incomplete {
+		t.Errorf("NewTotals = %+v", got)
+	}
+	if got.GrossAmount == nil || !got.GrossAmount.IsZero() {
+		t.Errorf("a known zero became %v", got.GrossAmount)
+	}
+}

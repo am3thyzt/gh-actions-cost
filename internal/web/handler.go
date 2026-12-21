@@ -77,6 +77,8 @@ func newHandler(cfg Config, port int) (*handler, error) {
 	})
 	h.mux.HandleFunc("GET /api/bootstrap", h.bootstrap)
 	h.mux.HandleFunc("GET /api/i18n/{lang}", h.catalog)
+	h.mux.HandleFunc("GET /api/report", h.report)
+	h.mux.HandleFunc("POST /api/refresh", h.refresh)
 	return h, nil
 }
 

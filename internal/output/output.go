@@ -197,6 +197,12 @@ func New(r *usage.Report, generatedAt time.Time) Document {
 	return d
 }
 
+// NewTotals converts report totals to the export form. Unknown values
+// become nil.
+func NewTotals(t usage.Totals) Totals {
+	return totals(t)
+}
+
 func totals(t usage.Totals) Totals {
 	return Totals{
 		RunnerMinutes:  measure(t.Minutes),
