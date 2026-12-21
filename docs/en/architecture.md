@@ -2,7 +2,7 @@
 
 [日本語](../ja/architecture.md)
 
-Where things live. Today only the scaffold and `internal/usage` exist; the rest of the layout below is **Planned**.
+Where things live. `cmd/`, `internal/config`, `internal/github`, `internal/usage` and `internal/output` exist. `internal/tui`, `internal/web` and `internal/i18n` are **Planned**.
 
 ## Bird's eye view
 
@@ -29,10 +29,10 @@ Keep snapshots in memory by host, account and UTC month. Revalidate with the sto
 - `cmd/`: build the Cobra command tree. Validate explicit inputs before network access and pass resolved `Options` to `run`. Only account-specific settings need an identity lookup.
 - `internal/config`: use `encoding/json` and `os.UserConfigDir()`. Key budgets by host and numeric user ID. Preserve other accounts on update. Treat an absent file as defaults and report invalid files without overwriting them.
 - `internal/tui`: handle keyboard and resize events with Bubble Tea. Keep report calculations in `internal/usage`.
-- `internal/github`: GitHub API calls through go-gh. Tests replace `api.ClientOptions.Transport` and serve files from `testdata/`.
+- `internal/github`: GitHub API calls through go-gh. `Client.Account` resolves the login once. `Client.Usage` caches snapshots in memory (15 minutes for the current month, 24 hours for closed months), follows same-origin next-page links and revalidates with ETags. A later page failure, an undecodable row or a foreign next link makes the report partial with a gap code. A numeric field that is not a JSON number is kept as an unknown value. go-gh debug logging and its disk cache stay off, so response bodies never reach logs or disk. Tests replace `api.ClientOptions.Transport` and serve files from `internal/github/testdata/`.
 - `internal/usage`: aggregation. Pure functions with no API or I/O dependency; table-driven tests. `Build` turns report rows into a monthly `Report` using exact decimals. `Report.Forecast` and `Report.Budget` derive the forecast and the local budget comparison without storing them in the report.
-- `internal/output`: JSON / CSV writers.
-- `testdata/`: sample API responses (JSON).
+- `internal/output`: builds one export `Document` from a report and writes it as JSON or CSV, so both formats agree.
+- `testdata/` directories next to the packages hold synthetic API responses (JSON).
 
 There is no `pkg/`: nothing here is meant to be imported by other modules.
 

@@ -2,7 +2,7 @@
 
 [English](../en/architecture.md)
 
-どこに何があるかをまとめます。今はひな形と `internal/usage` だけがあり、下の構成のそれ以外は **Planned（予定）** です。
+どこに何があるかをまとめます。`cmd/`、`internal/config`、`internal/github`、`internal/usage`、`internal/output` は実装済みで、`internal/tui`、`internal/web`、`internal/i18n` は **Planned（予定）** です。
 
 ## 全体像
 
@@ -29,10 +29,10 @@ internal/github → 月次明細 → internal/usage → Actions レポート
 - `cmd/`: Cobra でコマンドを構成し、通信前に明示指定を検証して、解決済みの `Options` を `run` に渡します。設定操作ではアカウント別の項目だけ本人確認が必要です。
 - `internal/config`: `encoding/json` と `os.UserConfigDir()` を使います。ホスト・数値ユーザー ID ごとに予算を管理し、更新時は他のアカウントの設定を保持します。ファイルがなければ既定値を使い、不正なファイルは上書きせずエラーを示します。
 - `internal/tui`: Bubble Tea でキー入力と画面サイズ変更を処理します。集計は `internal/usage` に集約します。
-- `internal/github`: go-gh で GitHub API を呼ぶ。テストでは `api.ClientOptions.Transport` を差し替え、`testdata/` のファイルを返す。
+- `internal/github`: go-gh で GitHub API を呼ぶ。`Client.Account` はログイン情報を 1 回だけ取得します。`Client.Usage` はスナップショットをメモリに保持し（当月 15 分、過去の月 24 時間）、同じオリジンの次ページだけをたどり、ETag で再検証します。2 ページ目以降の失敗、読めない行、別オリジンへのリンクはギャップコード付きの部分的なレポートにします。JSON の数値でない数値項目は不明な値として残します。go-gh のデバッグログとディスクキャッシュは無効にし、レスポンス本文をログやディスクに残しません。テストでは `api.ClientOptions.Transport` を差し替え、`internal/github/testdata/` のファイルを返す。
 - `internal/usage`: 集計。API や I/O に依存しない純粋な関数で、テーブル駆動テスト。`Build` が明細を正確な小数のまま月次の `Report` にまとめます。`Report.Forecast` と `Report.Budget` は月末予測とローカル予算との比較を求め、レポートには保存しません。
-- `internal/output`: JSON・CSV の出力。
-- `testdata/`: API レスポンスのサンプル（JSON）。
+- `internal/output`: レポートから出力用の `Document` を 1 つ作り、JSON または CSV で書き出す。両形式の内容は一致する。
+- 各パッケージの `testdata/`: 架空の API レスポンス（JSON）。
 
 `pkg/` は作らない。ほかのモジュールから import させるつもりがないため。
 

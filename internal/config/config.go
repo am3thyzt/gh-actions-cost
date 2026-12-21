@@ -123,6 +123,12 @@ func (s *Settings) UnsetBudget(a Account) error {
 	return nil
 }
 
+// HasBudgets reports whether any account has a saved budget. Callers can
+// skip an account lookup when it is false.
+func (s *Settings) HasBudgets() bool {
+	return len(s.budgets) > 0
+}
+
 func (s *Settings) marshal() ([]byte, error) {
 	f := fileFormat{Version: Version, Lang: s.lang}
 	if len(s.budgets) > 0 {
