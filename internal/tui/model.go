@@ -570,12 +570,13 @@ func (m *Model) switchTab(delta int) {
 	m.setTab((m.tab + tab(delta) + tabCount) % tabCount)
 }
 
-// setTab shows tab t with no detail open. Overview never shows a day that
-// has not started, so a selection on one moves to the latest day that has.
+// setTab shows tab t with no detail open. The Overview and Costs charts
+// never select a day that has not started, so a selection on one moves to
+// the latest day that has.
 func (m *Model) setTab(t tab) {
 	m.closeDetail()
 	m.tab = t
-	if t == tabOverview {
+	if t == tabOverview || t == tabCosts {
 		m.snapOverviewDay()
 	}
 }
@@ -613,10 +614,8 @@ func (m *Model) openDetail() {
 	}
 	r := m.report()
 	switch m.focused() {
-	case panelDays, panelOverviewChart:
-		if m.tab == tabOverview {
-			m.snapOverviewDay() // the day the chart shows
-		}
+	case panelDays, panelOverviewChart, panelCostsChart:
+		m.snapOverviewDay() // the day a chart shows; Daily opens only started days
 		m.detail, m.detailRows = detailDay, list{}
 		m.focus[screenDayDetail] = panelNone
 	case panelOverviewDayRepos:

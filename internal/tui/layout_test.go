@@ -25,7 +25,7 @@ var layoutScreens = [][]string{
 	{"1"}, {"m", "g", "1"}, {"1", "tab"}, {"1", "shift+tab", "end"}, {"1", "enter"}, {"1", "tab", "enter"}, {"1", "shift+tab", "enter"},
 	{"2"}, {"2", "up", "up", "up"}, {"2", "enter"}, {"m", "2", "enter"},
 	{"3"}, {"3", "down", "down"}, {"3", "enter"}, {"3", "down", "enter", "g"},
-	{"4"}, {"4", "end"},
+	{"4"}, {"4", "end"}, {"4", "g", "home"}, {"4", "tab", "end"}, {"4", "enter"},
 	{"?"}, {"?", "end"},
 }
 
@@ -124,7 +124,7 @@ func essentials(keys []string, cat *i18n.Catalog, d detail) []string {
 		return []string{cat.T("help.title")}
 	case d == detailRepo:
 		return []string{"•"} // the selected day of a repository's trend
-	case detailKeys(keys):
+	case detailKeys(keys) && (keys[0] != "4" || d == detailDay): // Costs opens a day only from its chart
 		return []string{cat.T("column.repository")}
 	case strings.Contains(strings.Join(keys, " "), "m"):
 		return []string{"$5.28"} // the net total, also in the minutes view
@@ -178,10 +178,10 @@ func TestCostNotesMoveToHelpWhenShort(t *testing.T) {
 	if s := screen(m); !strings.Contains(s, "It is not a") || !strings.Contains(s, "Compared locally") {
 		t.Errorf("help lacks the cost notes:\n%s", s)
 	}
-	m, _ = newTestModel(t, "en", 80, 24)
+	m, _ = newTestModel(t, "en", 100, 30)
 	press(m, "4")
 	if s := screen(m); !strings.Contains(s, "not a final charge") {
-		t.Errorf("Costs at 80x24 lacks the note:\n%s", s)
+		t.Errorf("Costs at 100x30 lacks the note:\n%s", s)
 	}
 }
 
@@ -267,18 +267,18 @@ func TestChartBesideListWhenWideAndShort(t *testing.T) {
 	}
 }
 
-// Wide terminals put the Costs summary beside the breakdown.
+// Wide terminals put the Costs chart beside the summary and the
+// breakdown, so a short window keeps all three.
 func TestCostsSideBySideWhenWide(t *testing.T) {
 	m, _ := newTestModel(t, "en", 180, 15)
 	press(m, "4")
 	s := screen(m)
-	found := false
+	top, item := false, false
 	for _, l := range strings.Split(s, "\n") {
-		if strings.Contains(l, "Gross cost") && strings.Contains(l, "Item") {
-			found = true
-		}
+		top = top || strings.Contains(l, "Costs · ") && strings.Contains(l, "gross $0.54 · net $0.54")
+		item = item || strings.Contains(l, "Item") && strings.Contains(l, "┤")
 	}
-	if !found {
+	if !top || !item {
 		t.Errorf("Costs at 180x15 is not side by side:\n%s", s)
 	}
 }
@@ -320,7 +320,7 @@ func TestResizeSequence(t *testing.T) {
 		for _, keys := range [][]string{
 			{"1"}, {"1", "up", "up"}, {"1", "tab", "down"}, {"1", "shift+tab", "down"}, {"1", "tab", "enter", "down"},
 			{"2", "up", "up", "up", "up"}, {"2", "enter", "down"}, {"3", "down", "down"},
-			{"3", "enter", "up", "up"}, {"4", "end"}, {"?", "down", "down"},
+			{"3", "enter", "up", "up"}, {"4", "end"}, {"4", "up", "up"}, {"4", "g", "tab", "end"}, {"?", "down", "down"},
 		} {
 			m, _ := newTestModel(t, lang, seq[0][0], seq[0][1])
 			press(m, keys...)
@@ -339,7 +339,7 @@ func TestResizeSequence(t *testing.T) {
 				}
 				s := stripStyles(out)
 				switch f := m.focused(); {
-				case f == panelOverviewChart:
+				case f == panelOverviewChart || f == panelCostsChart:
 					if !strings.Contains(s, "▲") {
 						t.Errorf("%s: the selected day is not marked:\n%s", name, s)
 					}

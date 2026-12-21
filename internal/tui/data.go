@@ -313,18 +313,25 @@ func (m *Model) series(days []usage.Day, totals func(i int) usage.Totals) (vals 
 
 // seriesOf is series for metric met, running when cumulative is set.
 func seriesOf(met metric, cumulative bool, days []usage.Day, totals func(i int) usage.Totals) (vals []usage.Measure, ok []bool) {
+	return runningSeries(cumulative, days, func(i int) usage.Measure {
+		if met == metricNet {
+			return totals(i).Net
+		}
+		return totals(i).Minutes
+	})
+}
+
+// runningSeries returns value(i) for each day, running when cumulative is
+// set. ok is false for days that have not started.
+func runningSeries(cumulative bool, days []usage.Day, value func(i int) usage.Measure) (vals []usage.Measure, ok []bool) {
 	vals = make([]usage.Measure, len(days))
 	ok = make([]bool, len(days))
 	var run usage.Measure
 	for i := range days {
-		t := totals(i)
-		v := t.Minutes
-		if met == metricNet {
-			v = t.Net
-		}
 		if !days[i].Known() {
 			continue
 		}
+		v := value(i)
 		if cumulative {
 			run.Value = run.Value.Add(v.Value)
 			run.Unknown = run.Unknown || v.Unknown

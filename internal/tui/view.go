@@ -191,8 +191,10 @@ func (m *Model) keysLine(w int) string {
 		if !detail {
 			add("[ ]", "key.month", keyOther)
 		}
-		add("m", "key.metric", keyOther)
-		if m.detail == detailRepo || (!detail && (m.tab == tabDaily || m.tab == tabOverview)) {
+		if detail || m.tab != tabCosts {
+			add("m", "key.metric", keyOther) // Costs charts gross and net cost
+		}
+		if m.detail == detailRepo || (!detail && m.tab != tabRepos) {
 			add("g", "key.cumulative", keyOther) // only views with a chart
 		}
 		if !detail {
@@ -366,7 +368,7 @@ func (m *Model) helpLines(w int) []string {
 			inner = append(inner, bold(padRight(k, keyW))+l)
 		}
 	}
-	for _, key := range []string{"help.marks", "help.chart", "help.range", "help.units", "help.note", "tui.costs.note", "budget.local_only"} {
+	for _, key := range []string{"help.marks", "help.chart", "help.range", "help.units", "help.note", "tui.help.costs", "tui.costs.note", "budget.local_only"} {
 		inner = append(inner, "")
 		inner = append(inner, wrap(m.cat.T(key), w-4)...)
 	}

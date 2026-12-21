@@ -90,7 +90,9 @@ func TestFocusTargetsPerView(t *testing.T) {
 		{"Repositories", 80, 24, []string{"3"}, []panel{panelRepos}},
 		{"repository detail", 80, 24, []string{"3", "enter"}, []panel{panelRepoDays}},
 		{"clipped Costs", 60, 15, []string{"4"}, []panel{panelCostItems}},
-		{"Costs that fit", 220, 70, []string{"4"}, nil},
+		{"Costs chart and clipped breakdown", 80, 24, []string{"4"}, []panel{panelCostsChart, panelCostItems}},
+		{"Costs that fit", 220, 70, []string{"4"}, []panel{panelCostsChart}},
+		{"day detail from Costs", 220, 70, []string{"4", "enter"}, []panel{panelDayRepos}},
 		{"help", 80, 24, []string{"2", "?"}, nil},
 	}
 	for _, c := range cases {
@@ -318,10 +320,10 @@ func TestFocusAcrossResize(t *testing.T) {
 		t.Fatalf("focus = %v, offset = %d", m.focused(), m.skus.offset)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 220, Height: 70})
-	if m.focused() != panelNone || m.skus.offset != 0 {
+	if m.focused() != panelCostsChart || m.skus.offset != 0 {
 		t.Errorf("everything fits: focus = %v, offset = %d", m.focused(), m.skus.offset)
 	}
-	if k := stripStyles(m.keysLine(m.width)); strings.Contains(k, "↑↓") {
+	if k := stripStyles(m.keysLine(m.width)); strings.Contains(k, "scroll") || strings.Contains(k, "Tab") {
 		t.Errorf("nothing to scroll, yet the key line offers it: %q", k)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 15})
@@ -397,7 +399,8 @@ func TestKeysLineShowsRelevantActions(t *testing.T) {
 		{"Repositories", []string{"3"}, []string{"↑↓ select", "Enter"}, []string{"g "}},
 		{"repository detail", []string{"3", "enter"}, []string{"↑↓ select", "Esc", "g "}, []string{"Enter", "←→"}},
 		{"day detail", []string{"2", "enter"}, []string{"Esc", "m ", "↑↓ select"}, []string{"Enter", "g "}},
-		{"Costs", []string{"4"}, []string{"b billing"}, []string{"↑↓", "Enter", "s sort"}},
+		{"Costs", []string{"4"}, []string{"b billing", "↑↓ select", "Enter", "g "}, []string{"s sort", "m ", "Tab"}},
+		{"day detail from Costs", []string{"4", "enter"}, []string{"Esc", "m "}, []string{"←→", "b billing"}},
 	}
 	for _, c := range cases {
 		m, _ := newTestModel(t, "en", 220, 70)
@@ -419,9 +422,9 @@ func TestKeysLineShowsRelevantActions(t *testing.T) {
 // Enter opens details only where a row shows ›.
 func TestEnterOnlyWhereMarked(t *testing.T) {
 	m, _ := newTestModel(t, "en", 80, 24)
-	press(m, "4", "enter")
-	if m.detail != detailNone {
-		t.Error("Enter on Costs opened a detail")
+	press(m, "4", "tab", "enter")
+	if m.focused() != panelCostItems || m.detail != detailNone {
+		t.Error("Enter on the Costs breakdown opened a detail")
 	}
 	press(m, "2", "end")
 	if s := screen(m); strings.Contains(s, "›") || !strings.Contains(s, "•Tue, Jun 30") {

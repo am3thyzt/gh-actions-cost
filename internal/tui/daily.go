@@ -49,8 +49,9 @@ func (m *Model) dayTableFor(weekday, toDate bool) dayTable {
 	c.minutes = []string{m.cat.T("tui.column.minutes")}
 	c.net = []string{m.cat.T("tui.column.net")}
 	if cum {
-		// Running totals use the month-to-date headers, which are as
-		// narrow as the daily ones, so the weekday keeps its room.
+		// Running totals use the month-to-date headers. In English they
+		// are as narrow as the daily ones; in Japanese they are a few
+		// columns wider, which the table measures like any other header.
 		c.minutes[0], c.net[0] = m.cat.T("column.cum_minutes"), m.cat.T("column.cum_net")
 	}
 	if toDate {

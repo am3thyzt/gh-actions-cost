@@ -177,7 +177,7 @@ func (m *Model) skuCells(rows []*usage.Group) (names, qtys []string, amounts [3]
 	qtys = []string{m.cat.T("column.quantity")}
 	amounts = [3][]string{{m.cat.T("column.gross")}, {m.cat.T("column.discounts")}, {m.cat.T("tui.column.net")}}
 	for _, g := range rows {
-		names = append(names, sanitize(g.SKU))
+		names = append(names, m.skuName(g.SKU))
 		qtys = append(qtys, m.quantity(g.Quantity, g.Unit))
 		for j, v := range []usage.Measure{g.Gross, g.Discount, g.Net} {
 			amounts[j] = append(amounts[j], m.usd(v))
