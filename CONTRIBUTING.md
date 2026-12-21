@@ -23,7 +23,11 @@ go vet ./...
 go test ./...
 ```
 
-CI runs the same commands (`test` job).
+CI runs the same commands (`test` job). The `govulncheck` workflow also checks for known vulnerabilities in reachable code on every PR, on `main` and weekly:
+
+```sh
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+```
 
 Use synthetic fixtures for billing, including fractional storage, fully discounted public runs, missing repositories and budgets above or below net cost. Keep real reports, screenshots, private repository names, credentials and account details out of tests, commits, issues and pull requests.
 
@@ -45,7 +49,7 @@ Issue と Pull Request は日本語で書いても構いません。
 
 - **開発環境:** `go.mod` のバージョンの Go と GitHub CLI（`gh`）。
 - **手元で試す:** `go build && gh extension install .` のあと `gh actions-cost` を実行します。変更のたびに `go build` し直してください。外すときは `gh extension remove actions-cost`。
-- **テスト:** `go vet ./...` と `go test ./...`（CI の `test` ジョブと同じ）。
+- **テスト:** `go vet ./...` と `go test ./...`（CI の `test` ジョブと同じ）。CI の `govulncheck` ワークフローは、PR ごと、`main`、毎週、実際に呼ばれるコードの既知の脆弱性を `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...` で調べます。
 - **課金テスト:** 小数のストレージ量、全額割引の公開実行、リポジトリ名の欠損、割引後利用額を上回る予算と下回る予算には架空のデータを使います。実レポート、画面画像、非公開リポジトリ名、認証情報、アカウント情報をテストやコミット、Issue、PR に含めません。
 - **PR:** タイトルは Conventional Commits 形式にしてください（`pr-title` チェックで検査します）。マージは **squash のみ**なので、PR タイトルがそのまま `main` のコミットメッセージになり、release-please の変更履歴とバージョンに使われます。
 - 脆弱性は Issue や PR に書かず、[SECURITY.md](SECURITY.md) の方法で報告してください。
