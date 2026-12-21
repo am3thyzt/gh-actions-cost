@@ -310,3 +310,60 @@ func TestSigned(t *testing.T) {
 		}
 	}
 }
+
+// A day's details start with the day's values, so a terminal too short
+// for the Overview day summary still shows the weekday, the month-to-date
+// totals, gross cost and discounts, from Overview and from Daily alike.
+func TestDayDetailShowsTheDaySummary(t *testing.T) {
+	for _, lang := range i18n.Langs() {
+		for _, size := range [][2]int{{60, 15}, {180, 15}} {
+			m, f := newTestModel(t, lang, size[0], size[1])
+			f.sources[june] = manyReposSource(t, 20)
+			press(m, "r", "k") // Jun 9
+			if l := m.overviewLayout(m.width, m.bodyHeight()); l.dayLines != 0 {
+				t.Fatalf("%s %v: the day panels are shown", lang, size)
+			}
+			cat := m.cat
+			jun9 := m.report().Days[8].Date
+			want := []string{
+				m.dayLabel(jun9),
+				cat.T("overview.to_date", "value", "1,160 "+cat.T("unit.minutes")+" · $7.08"),
+				cat.T("costs.gross") + " $3.54",
+				cat.T("costs.discounts") + " $0.00",
+				cat.T("overview.repo_count", "count", "21"),
+			}
+			press(m, "enter")
+			overview := screen(m)
+			for _, w := range want {
+				if !strings.Contains(overview, w) {
+					t.Errorf("%s %v: details from Overview lack %q:\n%s", lang, size, w, overview)
+				}
+			}
+			if r := m.rangeLabel(m.detailRows.offset, m.detailPageRows(), m.detailLen()); r == "" || !strings.Contains(overview, r) {
+				t.Errorf("%s %v: the clipped list lacks its range %q:\n%s", lang, size, r, overview)
+			}
+			press(m, "esc", "2", "enter")
+			if daily := screen(m); m.detail != detailDay || boxLine(daily, want[0]) != boxLine(overview, want[0]) ||
+				!strings.Contains(daily, want[1]) || !strings.Contains(daily, want[2]) {
+				t.Errorf("%s %v: details from Daily differ:\n%s", lang, size, daily)
+			}
+		}
+	}
+}
+
+// On a narrow terminal the key line drops other shortcuts before the
+// ones that move and open, so Enter stays listed for the Overview chart.
+func TestKeysLineKeepsEnterWhenNarrow(t *testing.T) {
+	for _, lang := range i18n.Langs() {
+		m, _ := newTestModel(t, lang, 60, 15)
+		k := stripStyles(m.keysLine(m.width))
+		for _, want := range []string{"Enter " + m.cat.T("key.open"), "↑↓ " + m.cat.T("key.select"), "q " + m.cat.T("key.quit")} {
+			if !strings.Contains(k, want) {
+				t.Errorf("%s: %q lacks %q", lang, k, want)
+			}
+		}
+		if width(k) > m.width {
+			t.Errorf("%s: %q is wider than %d", lang, k, m.width)
+		}
+	}
+}

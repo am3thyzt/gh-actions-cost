@@ -74,7 +74,7 @@ func (m *Model) dailyRows() int {
 func (m *Model) detailPageRows() int {
 	h := m.bodyHeight()
 	if m.detail == detailDay {
-		return listRows(h, 1)
+		return listRows(h, dayCompact)
 	}
 	return listRows(m.repoTrendPair(m.width, h).listH, 0)
 }
@@ -347,16 +347,15 @@ func (m *Model) dayDetailBody(w, h int) []string {
 	if showShare {
 		header += " " + padLeft(m.cat.T("column.share"), colShare)
 	}
-	lines := []string{
-		m.cat.T("detail.day_total", "minutes", m.minutes(d.Minutes), "net", m.usd(d.Net)) + incompleteMark(d.Totals),
-		faint(header),
-	}
+	// The day's values come first, as in the Overview day summary, so a
+	// terminal too small for that summary still reaches them here.
+	lines := append(padLines(m.daySummaryLines(m.selectedDay(), dayCompact, w-4), dayCompact), faint(header))
 	if len(rows) == 0 {
 		lines = append(lines, faint(" "+m.cat.T("day.empty")))
 	}
 	// The selected row opens nothing; it keeps the repository chosen on
 	// Overview in view.
-	page := listRows(h, 1)
+	page := listRows(h, dayCompact)
 	focused := m.focused() == panelDayRepos
 	for i := m.detailRows.offset; i < min(len(rows), m.detailRows.offset+page); i++ {
 		rt := rows[i]

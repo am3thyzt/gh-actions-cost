@@ -46,7 +46,6 @@
   "day.weekday_wed": "Wed",
   "day.with_weekday": "{weekday}, {date}",
   "detail.day_title": "Repositories on {date} · by {metric}",
-  "detail.day_total": "Total: {minutes} min · {net}",
   "detail.repo_title": "Days · {name}",
   "forecast.later": "available after the first UTC day",
   "forecast.value": "about {minutes} min by {date}",

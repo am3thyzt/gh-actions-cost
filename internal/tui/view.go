@@ -149,74 +149,106 @@ func (m *Model) statusLine(w int) string {
 // keysLine lists the shortcuts that apply to the current view and its
 // focused panel.
 func (m *Model) keysLine(w int) string {
-	var keys []string
-	add := func(k, label string) { keys = append(keys, bold(k)+" "+m.cat.T(label)) }
+	type key struct {
+		text string
+		prio int // keys with a lower priority are dropped first
+	}
+	var keys []key
+	add := func(k, label string, prio int) { keys = append(keys, key{bold(k) + " " + m.cat.T(label), prio}) }
 	if m.help {
 		if m.helpClipped() {
-			add("↑↓", "key.scroll")
+			add("↑↓", "key.scroll", keyMove)
 		}
-		add("?", "key.close_help")
-		add("q", "key.quit")
+		add("?", "key.close_help", keyMove)
+		add("q", "key.quit", keyMove)
 	} else {
 		detail := m.detail != detailNone
 		if !detail {
-			add("←→", "key.tabs")
+			add("←→", "key.tabs", keyTabs)
 		}
 		if len(m.focusTargets()) > 1 {
-			add("Tab", "key.focus")
+			add("Tab", "key.focus", keyMove)
 		}
 		switch f := m.focused(); {
 		case f == panelNone:
 		case f.scrolls():
-			add("↑↓", "key.scroll")
+			add("↑↓", "key.scroll", keyMove)
 		default:
-			add("↑↓", "key.select")
+			add("↑↓", "key.select", keyMove)
 		}
 		if m.canOpen() {
-			add("Enter", "key.open")
+			add("Enter", "key.open", keyMove)
 		}
 		if detail {
-			add("Esc", "key.back")
+			add("Esc", "key.back", keyMove)
 		}
 		if !detail && m.report() != nil && (m.tab == tabDaily || m.tab == tabRepos) {
-			add("s", "key.sort")
+			add("s", "key.sort", keyOther)
 		}
 		if !detail && m.tab == tabCosts && m.cfg.OpenBilling != nil {
-			add("b", "key.billing")
+			add("b", "key.billing", keyOther)
 		}
 		if !detail {
-			add("[ ]", "key.month")
+			add("[ ]", "key.month", keyOther)
 		}
-		add("m", "key.metric")
+		add("m", "key.metric", keyOther)
 		if m.detail == detailRepo || (!detail && (m.tab == tabDaily || m.tab == tabOverview)) {
-			add("g", "key.cumulative") // only views with a chart
+			add("g", "key.cumulative", keyOther) // only views with a chart
 		}
 		if !detail {
-			add("r", "key.refresh")
-			add("o", "key.web")
+			add("r", "key.refresh", keyOther)
+			add("o", "key.web", keyOther)
 		}
-		add("?", "key.help")
-		add("q", "key.quit")
+		add("?", "key.help", keyOther)
+		add("q", "key.quit", keyOther)
 	}
 	// The last two shortcuts, help and quit, always stay visible. Others
-	// are dropped from the end rather than cut in half; help lists them.
+	// are dropped rather than cut in half, the least needed first and the
+	// later of equals first, so moving and opening stay listed; help lists
+	// them all.
 	n := len(keys)
 	tail := ""
 	if n >= 2 && !m.help {
-		tail = keys[n-2] + "  " + keys[n-1]
+		tail = keys[n-2].text + "  " + keys[n-1].text
 		keys = keys[:n-2]
 	} else {
-		tail, keys = strings.Join(keys, "  "), nil
+		for i, k := range keys {
+			if i > 0 {
+				tail += "  "
+			}
+			tail += k.text
+		}
+		keys = nil
+	}
+	used := func() int {
+		n := 1 + width(tail)
+		for _, k := range keys {
+			n += width(k.text) + 2
+		}
+		return n
+	}
+	for len(keys) > 0 && used() > w {
+		drop := len(keys) - 1
+		for i := len(keys) - 1; i >= 0; i-- {
+			if keys[i].prio < keys[drop].prio {
+				drop = i
+			}
+		}
+		keys = append(keys[:drop], keys[drop+1:]...)
 	}
 	line := " "
 	for _, k := range keys {
-		if width(line)+width(k)+2+width(tail) > w {
-			break
-		}
-		line += k + "  "
+		line += k.text + "  "
 	}
 	return line + tail
 }
+
+// Priorities of shortcuts on the key line.
+const (
+	keyOther = iota // month, metric, refresh and other actions
+	keyTabs         // switching tabs, which the header also shows
+	keyMove         // moving the focus or selection, opening and going back
+)
 
 // warningLines lists warnings that stay visible outside scrolling tables.
 func (m *Model) warningLines(w int) []string {

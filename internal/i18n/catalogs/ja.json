@@ -46,7 +46,6 @@
   "day.weekday_wed": "水",
   "day.with_weekday": "{date}（{weekday}）",
   "detail.day_title": "{date}のリポジトリ · {metric}順",
-  "detail.day_total": "合計: {minutes} 分 · {net}",
   "detail.repo_title": "日別 · {name}",
   "forecast.later": "UTC で 1 日経過後に表示",
   "forecast.value": "{date}までに約 {minutes} 分",

@@ -182,10 +182,10 @@ func (m *Model) overviewBody(w, h int) []string {
 	case l.wide && l.dayRows > 0:
 		n := max(l.dayLines, l.dayRows+1)
 		out = append(out, beside(
-			box(m.cat.T("overview.day_title"), padLines(m.daySummaryLines(l.dayLines, l.leftW-4), n), l.leftW),
+			box(m.cat.T("overview.day_title"), padLines(m.daySummaryLines(m.overviewDay(), l.dayLines, l.leftW-4), n), l.leftW),
 			m.dayReposBox(l.dayRows, n, w-l.leftW, focused), l.leftW)...)
 	default:
-		out = append(out, box(m.cat.T("overview.day_title"), padLines(m.daySummaryLines(l.dayLines, w-4), l.dayLines), w)...)
+		out = append(out, box(m.cat.T("overview.day_title"), padLines(m.daySummaryLines(m.overviewDay(), l.dayLines, w-4), l.dayLines), w)...)
 		if l.dayRows > 0 {
 			out = append(out, m.dayReposBox(l.dayRows, l.dayRows+1, w, focused)...)
 		}
@@ -289,14 +289,12 @@ func (m *Model) dayLabel(t time.Time) string {
 	return m.cat.T("day.with_weekday", "weekday", m.cat.T(weekdayKeys[t.Weekday()]), "date", m.cat.Date(t))
 }
 
-// daySummaryLines describes the selected day in at most n lines of w
-// columns: the date and state, the day's and month-to-date minutes and net
+// daySummaryLines describes day index i in at most n lines of w columns: the date and state, the day's and month-to-date minutes and net
 // cost, gross cost and discounts, and how many repositories ran. With
 // dayFull lines it adds the change from the previous day and the share of
 // the month in the active metric, each only when it is defined.
-func (m *Model) daySummaryLines(n, w int) []string {
+func (m *Model) daySummaryLines(i, n, w int) []string {
 	r := m.report()
-	i := m.overviewDay()
 	d := &r.Days[i]
 	head := bold(m.dayLabel(d.Date))
 	if note := m.dayNote(d); note != "" {
