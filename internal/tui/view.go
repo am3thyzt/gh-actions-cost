@@ -163,7 +163,9 @@ func (m *Model) keysLine(w int) string {
 			add("Enter", "key.open")
 			add("s", "key.sort")
 		case tabCosts:
-			add("↑↓", "key.scroll")
+			if m.report() != nil && m.costsLayout(w, m.bodyHeight()).tableH > 0 {
+				add("↑↓", "key.scroll") // only while the breakdown is shown
+			}
 			if m.cfg.OpenBilling != nil {
 				add("b", "key.billing")
 			}

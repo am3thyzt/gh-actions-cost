@@ -487,6 +487,9 @@ const (
 	costsFull    = iota // amounts, the budget and notes
 	costsNoNotes        // amounts and the budget
 	costsMinimal        // amounts and one budget line, without its bar
+	costsCompact        // the amounts on one line, then the budget line
+	costsTotals         // only the amounts, on one line
+	costsLevels
 )
 
 // costsSummary lists gross, discounts and net cost, then the local budget,
@@ -499,19 +502,27 @@ func (m *Model) costsSummary(w, level int) []string {
 	label := func(key string) string { return padRight(m.cat.T(key), labelW) }
 	amount := func(v usage.Measure) string { return padLeft(m.usd(v), colNum) }
 	indent := strings.Repeat(" ", labelW)
-	lines := []string{
-		label("costs.gross") + amount(sum.Gross),
-		label("costs.discounts") + amount(sum.Discount),
-		label("costs.net") + bold(amount(sum.Net)) + incompleteMark(sum),
+	var lines []string
+	if level >= costsCompact {
+		lines = []string{m.costsTotalsLine(w - 4)}
+	} else {
+		lines = []string{
+			label("costs.gross") + amount(sum.Gross),
+			label("costs.discounts") + amount(sum.Discount),
+			label("costs.net") + bold(amount(sum.Net)) + incompleteMark(sum),
+		}
 	}
 	d := m.current().data
+	if level == costsTotals {
+		return lines
+	}
 	if d.Target == nil {
 		lines = append(lines, label("summary.budget")+faint(m.cat.T("budget.none")))
 		if notes {
 			lines = append(lines, faint(indent+m.cat.T("budget.setup")))
 		}
 	} else {
-		for i, l := range m.budgetLines(r, d.Target, w-4-labelW, level != costsMinimal) {
+		for i, l := range m.budgetLines(r, d.Target, w-4-labelW, level < costsMinimal) {
 			if i == 0 {
 				lines = append(lines, label("summary.budget")+l)
 			} else {
@@ -554,19 +565,32 @@ func (m *Model) costsLayout(w, h int) costsLayout {
 	if w >= costsBesideWidth {
 		l.beside, l.summaryW = true, clamp(w*2/5, 50, 72)
 		l.tableW, l.tableH = w-l.summaryW, h
-		for level := costsFull; level <= costsMinimal; level++ {
+		for level := costsFull; level < costsLevels; level++ {
 			if l.summary = m.costsSummary(l.summaryW, level); len(l.summary)+2 <= h {
 				break
 			}
 		}
 	} else {
-		// Drop notes, then the budget bar, until the breakdown keeps a few
-		// rows.
+		// Drop notes, then the budget bar, then fold the amounts into one
+		// line and drop the budget, until the breakdown keeps a few rows.
+		// The most complete summary that leaves the breakdown at least one
+		// row is the fallback, so the breakdown stays reachable at every
+		// supported size.
 		want := min(costsHintMin, len(m.costRows())+3+m.billingHintLines())
-		for level := costsFull; level <= costsMinimal; level++ {
-			if l.summary = m.costsSummary(w, level); h-len(l.summary)-2 >= want {
+		var fallback []string
+		for level := costsFull; level < costsLevels; level++ {
+			l.summary = m.costsSummary(w, level)
+			rest := h - len(l.summary) - 2
+			if rest >= want {
+				fallback = nil
 				break
 			}
+			if fallback == nil && rest >= costsTableMin {
+				fallback = l.summary
+			}
+		}
+		if fallback != nil {
+			l.summary = fallback
 		}
 		if rest := h - len(l.summary) - 2; rest >= costsTableMin {
 			l.tableH = rest
@@ -574,6 +598,19 @@ func (m *Model) costsLayout(w, h int) costsLayout {
 	}
 	l.hint = m.cfg.OpenBilling != nil && l.tableH >= costsHintMin
 	return l
+}
+
+// costsTotalsLine shows gross, discounts and net cost on one line of at
+// most w columns, or only the net cost when they do not fit.
+func (m *Model) costsTotalsLine(w int) string {
+	sum := m.report().Summary.Totals
+	net := m.cat.T("costs.net") + " " + bold(m.usd(sum.Net)) + incompleteMark(sum)
+	all := m.cat.T("costs.gross") + " " + m.usd(sum.Gross) + " · " +
+		m.cat.T("costs.discounts") + " " + m.usd(sum.Discount) + " · " + net
+	if width(all) <= w {
+		return all
+	}
+	return net
 }
 
 // hintLines is the number of lines the billing hint takes.

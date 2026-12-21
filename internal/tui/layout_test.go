@@ -498,3 +498,68 @@ func TestLayoutMatrixWithUnusualData(t *testing.T) {
 		}
 	}
 }
+
+// Costs keeps the breakdown, its selected row and the net cost at every
+// supported height, with or without a warning line, and offers scrolling
+// only while the breakdown is shown.
+func TestCostsBreakdownAtShortHeights(t *testing.T) {
+	warned := sampleSource(t)
+	warned.Gaps = []usage.Gap{{Code: "page_failed"}}
+	for _, lang := range i18n.Langs() {
+		cat, _ := i18n.Load(lang)
+		for _, size := range [][2]int{{60, 12}, {60, 13}, {60, 14}, {149, 13}, {149, 12}, {100, 12}} {
+			for _, warn := range []bool{false, true} {
+				for _, target := range []string{"", "5"} {
+					m, f := newTestModel(t, lang, size[0], size[1])
+					if warn {
+						f.sources[june] = warned
+					}
+					if target != "" {
+						f.target = decimal(t, target)
+					}
+					press(m, "r", "4")
+					name := fmt.Sprintf("%s %v warning=%t budget=%q", lang, size, warn, target)
+					if warn && len(m.warningLines(m.width)) != 1 {
+						t.Fatalf("%s: want one warning line", name)
+					}
+					out := m.render()
+					checkCells(t, name, out, size[0], size[1])
+					s := stripStyles(out)
+					checkPanels(t, name, s)
+					if !strings.Contains(s, cat.T("costs.breakdown")) || !strings.Contains(s, "›"+cat.T("category.runner")) {
+						t.Errorf("%s: the breakdown or its selected row is missing:\n%s", name, s)
+					}
+					if !strings.Contains(s, "$5.28") {
+						t.Errorf("%s: the net cost is missing:\n%s", name, s)
+					}
+					keys := strings.Split(s, "\n")[size[1]-1]
+					if !strings.Contains(keys, "↑↓") {
+						t.Errorf("%s: the key line lacks scrolling: %q", name, keys)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The key line offers scrolling in Costs only while the breakdown is on
+// screen.
+func TestCostsKeysWithoutBreakdown(t *testing.T) {
+	m, _ := newTestModel(t, "en", 60, 12)
+	press(m, "4")
+	if l := m.costsLayout(m.width, 6); l.tableH != 0 {
+		t.Fatalf("a 6-row body should leave no room for the breakdown, got %d rows", l.tableH)
+	}
+	if !strings.Contains(m.keysLine(m.width), "↑↓") {
+		t.Error("the breakdown fits at 60x12, so scrolling should be offered")
+	}
+	// No report: nothing to scroll.
+	m, f := newTestModel(t, "en", 60, 12)
+	f.err = fmt.Errorf("offline")
+	m.months = map[usage.Period]*month{}
+	run(m, m.Init())
+	press(m, "4")
+	if strings.Contains(stripStyles(m.keysLine(m.width)), "↑↓") {
+		t.Errorf("no report, yet scrolling is offered: %q", stripStyles(m.keysLine(m.width)))
+	}
+}
