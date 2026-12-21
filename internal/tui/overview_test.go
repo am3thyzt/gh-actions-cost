@@ -311,9 +311,10 @@ func TestSigned(t *testing.T) {
 	}
 }
 
-// A day's details start with the day's values, so a terminal too short
-// for the Overview day summary still shows the weekday, the month-to-date
-// totals, gross cost and discounts, from Overview and from Daily alike.
+// A day's details start with the day compared with the month to date, so a
+// terminal too short for the Overview day summary still shows the weekday,
+// minutes, net cost, gross cost and discounts of both, from Overview and
+// from Daily alike.
 func TestDayDetailShowsTheDaySummary(t *testing.T) {
 	for _, lang := range i18n.Langs() {
 		for _, size := range [][2]int{{60, 15}, {180, 15}} {
@@ -325,30 +326,36 @@ func TestDayDetailShowsTheDaySummary(t *testing.T) {
 			}
 			cat := m.cat
 			jun9 := m.report().Days[8].Date
-			want := []string{
-				m.dayLabel(jun9),
-				cat.T("overview.to_date", "value", "1,160 "+cat.T("unit.minutes")+" · $7.08"),
-				cat.T("costs.gross") + " $3.54",
-				cat.T("costs.discounts") + " $0.00",
-				cat.T("overview.repo_count", "count", "21"),
+			// Each row holds minutes, net cost, gross cost and discounts.
+			want := map[string][]string{
+				m.dayLabel(jun9):        {"590", "$3.54", "$3.54", "$0.00"},
+				cat.T("detail.to_date"): {"1,160", "$7.08", "$7.80", "$0.72"},
 			}
 			press(m, "enter")
 			overview := screen(m)
-			for _, w := range want {
-				if !strings.Contains(overview, w) {
-					t.Errorf("%s %v: details from Overview lack %q:\n%s", lang, size, w, overview)
+			for label, values := range want {
+				line := lineWith(overview, label+" ")
+				for _, v := range values {
+					if !strings.Contains(line, v) {
+						t.Errorf("%s %v: details from Overview lack %q in %q:\n%s", lang, size, v, label, overview)
+					}
 				}
 			}
 			if r := m.rangeLabel(m.detailRows.offset, m.detailPageRows(), m.detailLen()); r == "" || !strings.Contains(overview, r) {
 				t.Errorf("%s %v: the clipped list lacks its range %q:\n%s", lang, size, r, overview)
 			}
 			press(m, "esc", "2", "enter")
-			if daily := screen(m); m.detail != detailDay || boxLine(daily, want[0]) != boxLine(overview, want[0]) ||
-				!strings.Contains(daily, want[1]) || !strings.Contains(daily, want[2]) {
-				t.Errorf("%s %v: details from Daily differ:\n%s", lang, size, daily)
+			if daily := screen(m); m.detail != detailDay || bodyOf(daily) != bodyOf(overview) {
+				t.Errorf("%s %v: details from Daily differ:\n%s\n%s", lang, size, daily, overview)
 			}
 		}
 	}
+}
+
+// bodyOf returns a screen without its header, which names the tab.
+func bodyOf(s string) string {
+	lines := strings.Split(s, "\n")
+	return strings.Join(lines[2:], "\n")
 }
 
 // On a narrow terminal the key line drops other shortcuts before the

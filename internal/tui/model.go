@@ -162,6 +162,11 @@ type Model struct {
 	// detailRows is the selected day of a repository detail, or the
 	// selected repository of a day detail.
 	detailRows list
+	// daySKUs scrolls the SKUs of the repository selected in a day detail.
+	// It belongs to daySKUsOf and starts at the top again for another day
+	// or repository.
+	daySKUs   list
+	daySKUsOf skuOwner
 
 	// focus is the panel last chosen with Tab in each view. A view whose
 	// choice is not available focuses its first interactive panel.
@@ -409,6 +414,7 @@ func (m *Model) defaultDayIndex(r *usage.Report) int {
 
 func (m *Model) closeDetail() {
 	m.detail, m.detailRepo, m.detailRows = detailNone, "", list{}
+	m.daySKUs, m.daySKUsOf = list{}, skuOwner{}
 }
 
 func (m *Model) key(k string) tea.Cmd {
@@ -661,6 +667,9 @@ func (m *Model) keepVisible() {
 	}
 	if m.detail != detailNone {
 		m.detailRows.show(m.detailLen(), m.detailPageRows())
+	}
+	if m.detail == detailDay {
+		m.daySKUs.clampScroll(len(m.detailSKURows()), m.daySKUPageRows())
 	}
 	m.clampHelp()
 }

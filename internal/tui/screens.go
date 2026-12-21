@@ -30,6 +30,8 @@ func (m *Model) bodyHeight() int {
 // pageRows returns the number of visible rows in the current list.
 func (m *Model) pageRows() int {
 	switch {
+	case m.detail == detailDay && m.focused() == panelDaySKUs:
+		return m.daySKUPageRows()
 	case m.detail != detailNone:
 		return m.detailPageRows()
 	case m.tab == tabDaily:
@@ -69,7 +71,7 @@ func (m *Model) dailyRows() int {
 func (m *Model) detailPageRows() int {
 	h := m.bodyHeight()
 	if m.detail == detailDay {
-		return listRows(h, dayCompact)
+		return m.dayLayout(m.width, h).listRows()
 	}
 	return listRows(m.repoTrendPair(m.width, h).listH, 0)
 }
@@ -276,56 +278,6 @@ func (m *Model) dayNote(d *usage.Day) string {
 		notes = append(notes, warnText("! "+m.cat.T("day.incomplete")))
 	}
 	return strings.Join(notes, " · ")
-}
-
-func (m *Model) dayDetailBody(w, h int) []string {
-	r := m.report()
-	d := &r.Days[m.selectedDay()]
-	rows := m.dayRepoRows()
-	total := m.value(d.Totals)
-	showShare := share(total, total) != "" // hidden when the day's total is zero
-	avail := w - 4 - 2 - 2*(colNum+1)
-	if showShare {
-		avail -= colShare + 1
-	}
-	names := []string{m.cat.T("column.repository")}
-	for _, rt := range rows {
-		names = append(names, m.repoName(rt.Name))
-	}
-	nameW := nameWidth(names, 12, avail)
-	header := " " + padRight(m.cat.T("column.repository"), nameW) + " " +
-		padLeft(m.cat.T("column.minutes"), colNum) + " " + padLeft(m.cat.T("column.net"), colNum)
-	if showShare {
-		header += " " + padLeft(m.cat.T("column.share"), colShare)
-	}
-	// The day's values come first, as in the Overview day summary, so a
-	// terminal too small for that summary still reaches them here.
-	lines := append(padLines(m.daySummaryLines(m.selectedDay(), dayCompact, w-4), dayCompact), faint(header))
-	if len(rows) == 0 {
-		lines = append(lines, faint(" "+m.cat.T("day.empty")))
-	}
-	// The selected row opens nothing; it keeps the repository chosen on
-	// Overview in view.
-	page := listRows(h, dayCompact)
-	focused := m.focused() == panelDayRepos
-	for i := m.detailRows.offset; i < min(len(rows), m.detailRows.offset+page); i++ {
-		rt := rows[i]
-		name := padRight(m.repoName(rt.Name), nameW)
-		if rt.Unattributed() {
-			name = faint(name)
-		}
-		cells := name + " " + padLeft(m.minutes(rt.Minutes), colNum) + " " + padLeft(m.usd(rt.Net), colNum)
-		if showShare {
-			cells += " " + padLeft(share(m.value(rt.Totals), total), colShare)
-		}
-		mark := rowPlain
-		if i == m.detailRows.cursor {
-			mark = rowSelected
-		}
-		lines = append(lines, row(mark, focused, cells))
-	}
-	title := m.cat.T("detail.day_title", "date", m.cat.Date(d.Date), "metric", m.metricName())
-	return panelBox(title, lines, w, focused, m.rangeLabel(m.detailRows.offset, page, len(rows)))
 }
 
 // --- Repositories ---
@@ -588,28 +540,7 @@ func (m *Model) costsTable(l costsLayout) []string {
 			amounts[j] = append(amounts[j], m.usd(v))
 		}
 	}
-	// Amounts are colNum columns wide when every item and quantity still
-	// fits, else narrower down to their widest value, so narrow terminals
-	// never cut the net cost. Item and quantity share the rest, each up to
-	// its widest value, so short labels do not push the amounts away.
-	// Widths come from every row, so they stay put while scrolling.
-	inner := l.tableW - 4 - 1 - 2 // border, cursor, incomplete mark
-	need := nameWidth(names, 10, 1<<20) + 1 + nameWidth(qtys, 8, 1<<20)
-	var amtW [3]int
-	used := 0
-	for pad := colNum; pad >= 0; pad-- {
-		used = 0
-		for j := range amtW {
-			amtW[j] = max(pad, nameWidth(amounts[j], 1, 1<<20))
-			used += amtW[j] + 1
-		}
-		if inner-used-1 >= need {
-			break
-		}
-	}
-	avail := inner - used - 1
-	itemW := nameWidth(names, 10, max(10, avail-8))
-	qtyW := max(1, min(nameWidth(qtys, 8, 1<<20), avail-itemW))
+	itemW, qtyW, amtW := amountColumns(l.tableW-4, names, qtys, amounts)
 	header := " " + padRight(names[0], itemW) + " " + padLeft(qtys[0], qtyW)
 	for j := range amtW {
 		header += " " + padLeft(amounts[j][0], amtW[j])

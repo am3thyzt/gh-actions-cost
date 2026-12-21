@@ -118,3 +118,34 @@ func centered(lines []string, w, h int) []string {
 	}
 	return out
 }
+
+// amountColumns fits a table of items, quantities and three amounts, such
+// as gross, discounts and net cost, in inner columns of a box. names,
+// qtys and each list of amounts start with their header. It returns the
+// width of the item, quantity and amount columns; the rows also take a
+// cursor column, a space between columns and an incomplete mark.
+//
+// Amounts are colNum columns wide when every item and quantity still
+// fits, else narrower down to their widest value, so narrow terminals
+// never cut the net cost. Item and quantity share the rest, each up to its
+// widest value, so short labels do not push the amounts away. Widths come
+// from every row, so they stay put while a table scrolls.
+func amountColumns(inner int, names, qtys []string, amounts [3][]string) (itemW, qtyW int, amtW [3]int) {
+	inner -= 1 + 2 // cursor, incomplete mark
+	need := nameWidth(names, 10, 1<<20) + 1 + nameWidth(qtys, 8, 1<<20)
+	used := 0
+	for pad := colNum; pad >= 0; pad-- {
+		used = 0
+		for j := range amtW {
+			amtW[j] = max(pad, nameWidth(amounts[j], 1, 1<<20))
+			used += amtW[j] + 1
+		}
+		if inner-used-1 >= need {
+			break
+		}
+	}
+	avail := inner - used - 1
+	itemW = nameWidth(names, 10, max(10, avail-8))
+	qtyW = max(1, min(nameWidth(qtys, 8, 1<<20), avail-itemW))
+	return itemW, qtyW, amtW
+}

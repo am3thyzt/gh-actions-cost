@@ -26,7 +26,7 @@ Planned after the first release: `gh extension install am3thyzt/gh-actions-cost`
 
 ## Reading the report
 
-**Overview** shows metered runner minutes and net Actions cost for the UTC month; step through its chart to see each day's totals and repositories. Explore a date in **Daily** or a project in **Repositories**. **Costs** breaks down gross cost, discounts and net cost by billing category, including storage. Free public runs can add minutes without adding to your bill.
+**Overview** shows metered runner minutes and net Actions cost for the UTC month; step through its chart to see each day's totals and repositories. Explore a date in **Daily**, down to the SKUs of each repository, or a project in **Repositories**. **Costs** breaks down gross cost, discounts and net cost by billing category, including storage. Free public runs can add minutes without adding to your bill.
 
 Optionally run `gh actions-cost --budget 25` to compare monthly net Actions cost with a local USD target. This example uses a fictional amount. The tool works without a target and never changes GitHub budgets or stops workflows.
 
