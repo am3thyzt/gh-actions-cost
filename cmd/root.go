@@ -16,6 +16,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/browser"
@@ -27,6 +28,7 @@ import (
 	"github.com/am3thyzt/gh-actions-cost/internal/output"
 	"github.com/am3thyzt/gh-actions-cost/internal/tui"
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
+	"github.com/am3thyzt/gh-actions-cost/internal/web"
 )
 
 // Exit codes.
@@ -43,6 +45,10 @@ const (
 	formatCSV  = "csv"
 )
 
+// shutdownTimeout bounds how long the dashboard waits for requests to finish
+// when the command exits.
+const shutdownTimeout = 5 * time.Second
+
 // version is set at build time with -ldflags "-X .../cmd.version=v1.2.3".
 // Otherwise the module version from the build info is used.
 var version = ""
@@ -52,6 +58,14 @@ type usageClient interface {
 	Host() string
 	Account(ctx context.Context) (github.Account, error)
 	Usage(ctx context.Context, p usage.Period, refresh bool) (*github.Snapshot, error)
+}
+
+// dashboard is the part of *web.Dashboard that commands use.
+type dashboard interface {
+	Start() (string, error)
+	Done() <-chan struct{}
+	Err() error
+	Close(ctx context.Context) error
 }
 
 // env holds the process dependencies, replaced in tests.
@@ -68,11 +82,13 @@ type env struct {
 	// openURL opens a URL in the user's browser. The terminal UI calls it
 	// after releasing the terminal; stdout and stderr are the terminal's.
 	openURL func(url string, stdout, stderr io.Writer) error
+	// newDashboard builds the web dashboard. Nil means web.NewDashboard.
+	newDashboard func(cfg web.Config, port int) dashboard
 }
 
 // Execute runs the command with the process arguments and exits.
 func Execute() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], env{
 		stdout:     os.Stdout,
 		stderr:     os.Stderr,
@@ -134,7 +150,10 @@ type rootFlags struct {
 // Options are the validated inputs for one invocation.
 type Options struct {
 	TUI, Web bool
-	NoOpen   bool
+	// NoOpen is the --no-open value. NoOpenSet reports an explicit flag,
+	// including --no-open=false, which overrides a saved setting.
+	NoOpen    bool
+	NoOpenSet bool
 	// Port is 0 to let the OS choose. PortSet reports an explicit --port.
 	Port    int
 	PortSet bool
@@ -156,14 +175,17 @@ func newRootCmd(e env) *cobra.Command {
 		Long: `Show GitHub Actions runner minutes and additional cost for your personal
 account for one UTC calendar month, using your GitHub CLI login.
 
-Without flags it starts the terminal UI. The web dashboard is planned and
-not available yet. Use --format json or --format csv for machine-readable
-reports.
+Without flags it starts the terminal UI. --web serves a local dashboard on
+127.0.0.1 until you press Ctrl+C; add --tui for both, or press o in the
+terminal UI to start it later. Use --format json or --format csv for
+machine-readable reports.
 
 Net cost is metered Actions usage after discounts. It is not a final charge
 and does not show credits or the remaining included allowance. --budget is a
 local comparison target, independent of GitHub budgets.`,
 		Example: `  gh actions-cost
+  gh actions-cost --web
+  gh actions-cost --tui --web --port 9876 --no-open
   gh actions-cost --month 2026-06 --lang ja
   gh actions-cost --format json
   gh actions-cost --month 2026-06 --format csv > usage.csv
@@ -249,12 +271,13 @@ func parseMonth(s string, now time.Time) (usage.Period, error) {
 func parseOptions(c *cobra.Command, f rootFlags, now time.Time) (Options, error) {
 	changed := c.Flags().Changed
 	opts := Options{
-		TUI:     f.tui,
-		Web:     f.web,
-		NoOpen:  f.noOpen,
-		Port:    f.port,
-		PortSet: changed("port"),
-		Period:  usage.PeriodOf(now),
+		TUI:       f.tui,
+		Web:       f.web,
+		NoOpen:    f.noOpen,
+		NoOpenSet: changed("no-open"),
+		Port:      f.port,
+		PortSet:   changed("port"),
+		Period:    usage.PeriodOf(now),
 	}
 	if f.port < 0 || f.port > 65535 {
 		return Options{}, usageErrorf("invalid --port %d: use 0-65535", f.port)
@@ -299,11 +322,11 @@ func parseOptions(c *cobra.Command, f rootFlags, now time.Time) (Options, error)
 	return opts, nil
 }
 
-// runInteractive starts the terminal UI. The web dashboard (#12, #13) is not
-// implemented yet, so --web reports that without any API access. Saved
-// settings are read first, so an invalid file is reported before the UI
-// starts.
-func runInteractive(ctx context.Context, e env, opts Options) error {
+// runInteractive starts the terminal UI, the web dashboard or both. Saved
+// settings are read first, so an invalid file is reported before anything
+// starts. The dashboard opens no port until --web or the TUI's o key asks
+// for it, and every exit path shuts it down and releases the port.
+func runInteractive(ctx context.Context, e env, opts Options) (err error) {
 	path, err := e.configPath()
 	if err != nil {
 		return err
@@ -312,36 +335,105 @@ func runInteractive(ctx context.Context, e env, opts Options) error {
 	if err != nil {
 		return err
 	}
-	if opts.Web {
-		return errors.New("the web dashboard is not available yet; run without --web for the terminal UI, or use --format json or --format csv")
-	}
-	if !e.terminal() {
-		return errors.New("the terminal UI needs an interactive terminal; use --format json or --format csv to write a report")
+	if opts.TUI && !e.terminal() {
+		return errors.New("the terminal UI needs an interactive terminal; use --web for the dashboard only, or --format json or --format csv to write a report")
 	}
 	client, err := e.newClient()
 	if err != nil {
 		return err
 	}
-	return e.runTUI(ctx, tui.Config{
-		Lang:   resolveLang(opts.Lang, settings),
+	lang := resolveLang(opts.Lang, settings)
+	load := reportLoader(e, opts, settings, client)
+	newDashboard := e.newDashboard
+	if newDashboard == nil {
+		newDashboard = func(cfg web.Config, port int) dashboard { return web.NewDashboard(cfg, port) }
+	}
+	dash := newDashboard(web.Config{
+		Lang:   lang,
 		Period: opts.Period,
 		Now:    e.now,
-		Load:   reportLoader(e, opts, settings, client),
+		Load: func(ctx context.Context, p usage.Period, refresh bool) (web.Data, error) {
+			v, err := load(ctx, p, refresh)
+			return web.Data(v), err
+		},
+		BillingURL: billingURL(client.Host()),
+	}, resolvePort(opts, settings))
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if cerr := dash.Close(sctx); cerr != nil && err == nil {
+			err = fmt.Errorf("stopping the dashboard: %w", cerr)
+		}
+	}()
+	noOpen := resolveNoOpen(opts, settings)
+
+	if opts.Web {
+		url, err := dash.Start()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stdout, "Dashboard: %s\n", url)
+		if !noOpen {
+			if err := e.openURL(url, e.stdout, e.stderr); err != nil {
+				fmt.Fprintf(e.stderr, "warning: could not open a browser (%v); open %s yourself\n", err, url)
+			}
+		}
+		if !opts.TUI {
+			fmt.Fprintln(e.stderr, "Serving on 127.0.0.1 only. Press Ctrl+C to stop.")
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-dash.Done():
+				// The server stopped on its own, for example because its
+				// listener failed. Do not keep waiting on a dead server.
+				if err := dash.Err(); err != nil {
+					return fmt.Errorf("the dashboard stopped: %w", err)
+				}
+				return errors.New("the dashboard stopped unexpectedly")
+			}
+		}
+	}
+
+	cfg := tui.Config{
+		Lang:   lang,
+		Period: opts.Period,
+		Now:    e.now,
+		Load: func(ctx context.Context, p usage.Period, refresh bool) (tui.Data, error) {
+			v, err := load(ctx, p, refresh)
+			return tui.Data(v), err
+		},
 		OpenBilling: func(stdout, stderr io.Writer) error {
 			return e.openURL(billingURL(client.Host()), stdout, stderr)
 		},
-	})
+		StartDashboard: dash.Start,
+	}
+	if !noOpen {
+		cfg.OpenDashboard = e.openURL
+	}
+	return e.runTUI(ctx, cfg)
 }
 
-// reportLoader returns the TUI's report reader. Each month is read through
-// the client's in-memory cache, so the views share one snapshot per month.
-// The local budget target is resolved once per read for the active account
-// and is never part of the request or the cache.
-func reportLoader(e env, opts Options, settings *config.Settings, client usageClient) func(context.Context, usage.Period, bool) (tui.Data, error) {
-	return func(ctx context.Context, p usage.Period, refresh bool) (tui.Data, error) {
+// monthView is one month prepared for the interactive views. Its fields
+// match tui.Data and web.Data, so both views receive the same values.
+type monthView struct {
+	Report    *usage.Report
+	Target    *usage.Decimal
+	FetchedAt time.Time
+	Stale     bool
+	StaleErr  error
+}
+
+// reportLoader returns the report reader that the TUI and the dashboard
+// share. Each month is read through the client's in-memory cache, so both
+// views use one snapshot per account and month, and switching views or
+// selections in either makes no extra request. The local budget target is
+// resolved once per read for the active account and is never part of the
+// request or the cache.
+func reportLoader(e env, opts Options, settings *config.Settings, client usageClient) func(context.Context, usage.Period, bool) (monthView, error) {
+	return func(ctx context.Context, p usage.Period, refresh bool) (monthView, error) {
 		snap, err := client.Usage(ctx, p, refresh)
 		if err != nil {
-			return tui.Data{}, err
+			return monthView{}, err
 		}
 		// Classify days as of the read, not as of now. A cached or stale
 		// snapshot must not show days after it was read as closed zeros,
@@ -352,17 +444,17 @@ func reportLoader(e env, opts Options, settings *config.Settings, client usageCl
 		}
 		report, err := usage.Build(p, asOf, snap.Source)
 		if err != nil {
-			return tui.Data{}, err
+			return monthView{}, err
 		}
 		target := opts.Budget
 		if target == nil && settings.HasBudgets() {
 			acct, err := client.Account(ctx)
 			if err != nil {
-				return tui.Data{}, err
+				return monthView{}, err
 			}
 			target = resolveBudget(nil, settings, config.Account{Host: acct.Host, UserID: acct.ID})
 		}
-		return tui.Data{
+		return monthView{
 			Report:    report,
 			Target:    target,
 			FetchedAt: snap.FetchedAt,
@@ -377,8 +469,9 @@ func billingURL(host string) string {
 	return "https://" + host + "/settings/billing/usage"
 }
 
-// resolveLang and resolveBudget give explicit flags precedence over saved
-// settings for one invocation. The interactive views use them.
+// resolveLang, resolvePort, resolveNoOpen and resolveBudget give explicit
+// flags precedence over saved settings for one invocation. The interactive
+// views use them.
 
 // resolveLang returns the explicit language, else the saved one, else the
 // default.
@@ -390,6 +483,30 @@ func resolveLang(explicit string, s *config.Settings) string {
 		return l
 	}
 	return config.DefaultLang
+}
+
+// resolvePort returns the explicit --port, including 0, else the saved port,
+// else 0, which lets the OS choose.
+func resolvePort(opts Options, s *config.Settings) int {
+	if opts.PortSet {
+		return opts.Port
+	}
+	if p, ok := s.Port(); ok {
+		return p
+	}
+	return 0
+}
+
+// resolveNoOpen returns the explicit --no-open, including --no-open=false,
+// else the saved choice, else false.
+func resolveNoOpen(opts Options, s *config.Settings) bool {
+	if opts.NoOpenSet {
+		return opts.NoOpen
+	}
+	if v, ok := s.NoOpen(); ok {
+		return v
+	}
+	return false
 }
 
 // resolveBudget returns the explicit target, else the account's saved

@@ -24,4 +24,4 @@
 
 - **Bubble Tea v2.4.1**（`charm.land/bubbletea/v2`、最新の安定版と公式のモジュールパス。MIT）により、Charm の端末用モジュール `ultraviolet`、`colorprofile`、`x/ansi`、`x/term`、`x/termios`、`x/windows` と、`muesli/cancelreader`、`xo/terminfo`、`clipperhouse/displaywidth`、`clipperhouse/uax29`、`mattn/go-runewidth`（いずれも MIT）、`bits-and-blooms/bitset` と `golang.org/x/sync`（BSD-3-Clause）が加わりました。TUI の `b` キーは go-gh の `browser` パッケージを使い、`cli/browser`（BSD-2-Clause）と `google/shlex`（Apache-2.0）が加わります。これ以外の直接依存は追加していません。Lip Gloss と Bubbles は使わず、文字幅は幅計算ライブラリの代わりに小さな表で求めます。シンボルを除いた linux/amd64 バイナリは 10.2 MB から 12.3 MB になりました。既知の脆弱性は `govulncheck` ワークフローで確認します。
 
-設定項目は2つなので Viper の追加は見送り、JSON 設定と HTTP には標準ライブラリを使います。グラフは端末では Unicode、Web では SVG で自前描画し、プラットフォームごとに単一バイナリで配布します。
+設定項目は2つなので Viper の追加は見送り、JSON 設定と HTTP には標準ライブラリを使います。Web 画面のサーバー（`net/http`、`go:embed`）ではモジュールを追加しておらず、シンボルを除いた linux/amd64 バイナリは 12.3 MB から 13.4 MB になりました。グラフは端末では Unicode、Web では SVG で自前描画し、プラットフォームごとに単一バイナリで配布します。

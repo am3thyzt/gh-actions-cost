@@ -80,6 +80,8 @@
   "notice.no_future_month": "Later months have not started (UTC)",
   "notice.web": "Dashboard: {url}",
   "notice.web_failed": "Could not open the dashboard",
+  "notice.web_open_failed": "Could not open a browser. Dashboard: {url}",
+  "notice.web_opened": "Opened the dashboard: {url}",
   "notice.web_unavailable": "The web dashboard is not available yet",
   "overview.this_month": "This month",
   "overview.top_repos": "Top repositories by {metric}",

@@ -29,6 +29,7 @@ var testNow = time.Date(2026, time.June, 10, 12, 0, 0, 0, time.UTC)
 type fakeClient struct {
 	mu       sync.Mutex
 	periods  []usage.Period
+	refresh  []bool
 	accounts int
 	source   *usage.Source
 	err      error
@@ -49,10 +50,11 @@ func (f *fakeClient) Account(context.Context) (github.Account, error) {
 	return github.Account{Host: "github.com", Login: "octo-test", ID: 4242}, nil
 }
 
-func (f *fakeClient) Usage(_ context.Context, p usage.Period, _ bool) (*github.Snapshot, error) {
+func (f *fakeClient) Usage(_ context.Context, p usage.Period, refresh bool) (*github.Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.periods = append(f.periods, p)
+	f.refresh = append(f.refresh, refresh)
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -93,6 +95,12 @@ type harness struct {
 	opened     []string
 	openOut    []io.Writer
 	now        time.Time // zero means testNow
+	// ctx is the command's context; nil means context.Background.
+	ctx context.Context
+	// inTUI runs while the fake TUI is up, before it returns.
+	inTUI func(cfg tui.Config)
+	// onOpen runs when a URL is opened, before the opener returns.
+	onOpen func(url string)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -106,7 +114,11 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) run(args ...string) int {
 	h.stdout.Reset()
 	h.stderr.Reset()
-	return run(context.Background(), args, env{
+	ctx := h.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return run(ctx, args, env{
 		stdout: &h.stdout,
 		stderr: &h.stderr,
 		now: func() time.Time {
@@ -123,11 +135,17 @@ func (h *harness) run(args ...string) int {
 		terminal: func() bool { return !h.notTTY },
 		runTUI: func(_ context.Context, cfg tui.Config) error {
 			h.tui = &cfg
+			if h.inTUI != nil {
+				h.inTUI(cfg)
+			}
 			return nil
 		},
 		openURL: func(url string, stdout, stderr io.Writer) error {
 			h.opened = append(h.opened, url)
 			h.openOut = append(h.openOut, stdout, stderr)
+			if h.onOpen != nil {
+				h.onOpen(url)
+			}
 			return nil
 		},
 	})
@@ -297,21 +315,6 @@ func TestExportIgnoresInvalidSettingsFile(t *testing.T) {
 	}
 }
 
-func TestWebNotAvailableYet(t *testing.T) {
-	for _, args := range [][]string{
-		{"--web"}, {"-w", "--tui", "-p", "9876", "--no-open"}, {"--web", "--budget", "0", "--lang", "ja"},
-	} {
-		h := newHarness(t)
-		if code := h.run(args...); code != exitError {
-			t.Errorf("%v exit = %d", args, code)
-		}
-		if !strings.Contains(h.stderr.String(), "web dashboard is not available yet") || h.clients != 0 || h.tui != nil {
-			t.Errorf("%v stderr = %q, clients = %d", args, h.stderr.String(), h.clients)
-		}
-		h.noFile()
-	}
-}
-
 func TestTUIStarts(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"--tui"}, {"--budget", "0", "--lang", "ja"}, {"-m", "2026-05"},
@@ -390,8 +393,8 @@ func TestTUIConfig(t *testing.T) {
 	if len(h.openOut) != 2 || h.openOut[0] != &out || h.openOut[1] != &errOut {
 		t.Errorf("opener got writers %v", h.openOut)
 	}
-	if h.tui.OpenDashboard != nil {
-		t.Error("dashboard offered before #12")
+	if h.tui.StartDashboard == nil || h.tui.OpenDashboard == nil {
+		t.Error("the TUI cannot start or open the dashboard")
 	}
 }
 

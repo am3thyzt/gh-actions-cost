@@ -41,9 +41,13 @@ type Config struct {
 	// terminal first, so a launcher's output or a terminal browser cannot
 	// draw over it; stdout and stderr are the terminal's. Nil hides the key.
 	OpenBilling func(stdout, stderr io.Writer) error
-	// OpenDashboard starts the local web dashboard if needed, opens it and
-	// returns its URL. Nil means the dashboard is not available.
-	OpenDashboard func() (string, error)
+	// StartDashboard starts the local web dashboard if it is not running
+	// and returns its URL. Nil means the dashboard is not available.
+	StartDashboard func() (string, error)
+	// OpenDashboard opens the dashboard URL in a browser. Like OpenBilling
+	// it runs with the terminal released. Nil means only show the URL, as
+	// with --no-open.
+	OpenDashboard func(url string, stdout, stderr io.Writer) error
 }
 
 type tab int
@@ -179,6 +183,12 @@ type actionMsg struct {
 	err    error
 }
 
+// dashboardMsg reports that the dashboard started, or why it did not.
+type dashboardMsg struct {
+	url string
+	err error
+}
+
 // Init starts reading the first month.
 func (m *Model) Init() tea.Cmd {
 	return m.load(m.period, false)
@@ -231,6 +241,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.notice = msg.notice + ": " + firstLine(msg.err)
 		}
+	case dashboardMsg:
+		return m, m.dashboardStarted(msg)
 	case tea.KeyPressMsg:
 		return m, m.key(msg.String())
 	}
@@ -365,20 +377,43 @@ func (m *Model) key(k string) tea.Cmd {
 		}
 		return tea.Exec(&released{run: m.cfg.OpenBilling}, m.billingDone)
 	case "o":
-		if m.cfg.OpenDashboard == nil {
+		if m.cfg.StartDashboard == nil {
 			m.notice = m.cat.T("notice.web_unavailable")
 			return nil
 		}
-		open, cat := m.cfg.OpenDashboard, m.cat
+		start := m.cfg.StartDashboard
 		return func() tea.Msg {
-			url, err := open()
-			if err != nil {
-				return actionMsg{notice: cat.T("notice.web_failed"), err: err}
-			}
-			return actionMsg{notice: cat.T("notice.web", "url", sanitize(url))}
+			url, err := start()
+			return dashboardMsg{url: url, err: err}
 		}
 	}
 	return nil
+}
+
+// dashboardStarted opens the started dashboard in a browser after releasing
+// the terminal, or only shows its URL when no browser should be opened.
+func (m *Model) dashboardStarted(msg dashboardMsg) tea.Cmd {
+	if msg.err != nil {
+		m.notice, m.noticeErr = m.cat.T("notice.web_failed")+": "+firstLine(msg.err), true
+		return nil
+	}
+	url := msg.url
+	if m.cfg.OpenDashboard == nil {
+		m.notice, m.noticeErr = m.cat.T("notice.web", "url", sanitize(url)), false
+		return nil
+	}
+	open := m.cfg.OpenDashboard
+	run := func(stdout, stderr io.Writer) error { return open(url, stdout, stderr) }
+	return tea.Exec(&released{run: run}, func(err error) tea.Msg { return m.dashboardOpened(url, err) })
+}
+
+// dashboardOpened reports the result of opening the dashboard. The URL is
+// shown either way, so it can be opened by hand.
+func (m *Model) dashboardOpened(url string, err error) tea.Msg {
+	if err != nil {
+		return actionMsg{notice: m.cat.T("notice.web_open_failed", "url", sanitize(url)), err: err}
+	}
+	return actionMsg{notice: m.cat.T("notice.web_opened", "url", sanitize(url))}
 }
 
 // billingDone reports the result of opening GitHub Billing.
