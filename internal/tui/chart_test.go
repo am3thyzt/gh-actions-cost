@@ -342,7 +342,7 @@ func TestPlotLine(t *testing.T) {
 	ps[4].value = usage.Measure{Unknown: true}
 	ps[5] = point{day: 6}
 	lines, _ := plot(chartSpec{points: ps, sel: 2, line: true, unit: " min"}, 40, 8)
-	rows, _, _ := body(t, lines)
+	rows, rule, _ := body(t, lines)
 	pw := len(plotCells(t, rows[0]))
 	cols := newDayColumns(len(ps), pw)
 	braille := func(c rune) bool { return c >= 0x2800 && c <= 0x28ff }
@@ -366,9 +366,9 @@ func TestPlotLine(t *testing.T) {
 	if dots == 0 || points != 1 {
 		t.Errorf("dots %d, points %d:\n%s", dots, points, strings.Join(rows, "\n"))
 	}
-	bottom := plotCells(t, rows[len(rows)-1])
-	if bottom[cols.center(3)] != markUnknown || bottom[cols.center(5)] != ' ' {
-		t.Errorf("bottom row %q", string(bottom))
+	// Day markers go on the axis line, so they never cut the line.
+	if axis := plotCells(t, rule); axis[cols.center(3)] != markUnknown || axis[cols.center(5)] == markUnknown {
+		t.Errorf("axis line %q", string(axis))
 	}
 	if !strings.Contains(lines[0]+strings.Join(lines, ""), accent(string(markPoint))) {
 		t.Error("selected point is not highlighted")
@@ -557,6 +557,122 @@ func TestPlotExtremeValues(t *testing.T) {
 		for _, l := range lines {
 			if width(l) > 60 {
 				t.Errorf("line %t: %q is wider than the plot", line, stripStyles(l))
+			}
+		}
+	}
+}
+
+// A day with an unknown value never gets a bar, even when the rows that
+// had values add up to more than zero.
+func TestPlotUnknownDayHasNoBar(t *testing.T) {
+	ps := days(t, 30, func(int) string { return "40" })
+	ps[12].value = usage.Measure{Value: dec(t, "35").Decimal, Unknown: true} // a partial sum
+	for _, sel := range []int{12, 3} {
+		lines, _ := plot(chartSpec{points: ps, sel: sel, unit: " min"}, 70, 8)
+		rows, _, _ := body(t, lines)
+		cols := newDayColumns(30, len(plotCells(t, rows[0])))
+		for r, row := range rows {
+			got := plotCells(t, row)[cols.x(12)]
+			want := ' '
+			if r == len(rows)-1 {
+				want = markUnknown
+			}
+			if got != want {
+				t.Errorf("sel %d row %d: day 13 = %q, want %q", sel, r, got, want)
+			}
+		}
+	}
+}
+
+// Under a line, the markers of days without rows, measured zeros and an
+// unknown value sit on the axis line, the provisional tilde beside them,
+// and the line itself stays whole on the bottom row.
+func TestPlotLineMarkersOnTheAxis(t *testing.T) {
+	ps := days(t, 30, func(int) string { return "0" })
+	for i := 10; i < 30; i++ {
+		ps[i] = point{day: i + 1}
+	}
+	ps[2].empty, ps[2].zero = true, false
+	ps[9].provisional = true
+	lines, _ := plot(chartSpec{points: ps, sel: 2, line: true, unit: " min"}, 70, 6)
+	rows, rule, _ := body(t, lines)
+	cols := newDayColumns(30, len(plotCells(t, rows[0])))
+	bottom := plotCells(t, rows[len(rows)-1])
+	for i := range 10 {
+		c := bottom[cols.center(i)]
+		if !(c >= 0x2800 && c <= 0x28ff) && c != markPoint {
+			t.Errorf("day %d: the line is cut by %q: %q", i+1, c, string(bottom))
+		}
+	}
+	axis := plotCells(t, rule)
+	for i, want := range map[int]rune{0: markZero, 2: markEmpty, 9: markZero} {
+		if axis[cols.center(i)] != want {
+			t.Errorf("day %d: axis %q, want %q: %q", i+1, axis[cols.center(i)], want, string(axis))
+		}
+	}
+	if axis[cols.center(9)+1] != markProvisional {
+		t.Errorf("no tilde beside the provisional marker: %q", string(axis))
+	}
+	if !strings.Contains(lines[len(lines)-2], sgrCyan+string(markEmpty)) {
+		t.Errorf("selected day's marker is not highlighted: %q", lines[len(lines)-2])
+	}
+}
+
+// Without an axis line, a selected day's marker stays visible and is
+// highlighted instead of being covered by the selected point.
+func TestPlotOneRowLineKeepsSelectedMarker(t *testing.T) {
+	ps := days(t, 30, func(i int) string { return strconv.Itoa(i) })
+	ps[4].empty, ps[4].zero = true, false
+	lines, _ := plot(chartSpec{points: ps, sel: 4, line: true, unit: " min"}, 70, 2)
+	if !strings.Contains(lines[0], sgrCyan+string(markEmpty)) || strings.ContainsRune(stripStyles(lines[0]), markPoint) {
+		t.Errorf("one-row line: %q", lines[0])
+	}
+}
+
+// A day whose minutes are partly unknown shows ? in the Daily and Overview
+// charts, not a bar of the known part.
+func TestUnknownDayInCharts(t *testing.T) {
+	m, f := newTestModel(t, "en", 120, 36)
+	src := sampleSource(t)
+	unknown := item(t, 3, "octo-test/demo-app", 10, false)
+	unknown.Quantity = usage.NullDecimal{} // the API left the quantity out
+	src.Items = append(src.Items, unknown)
+	f.sources[june] = src
+	press(m, "r")
+	if d := m.report().Days[2]; !d.Minutes.Unknown {
+		t.Fatalf("fixture: Jun 3 minutes are known: %+v", d.Minutes)
+	}
+	for _, keys := range []string{"1", "2"} {
+		press(m, keys)
+		box := chartBox(t, screen(m), m.metricLabel())
+		inner := func(l string) []rune { r := []rune(l); return plotCells(t, string(r[2:len(r)-2])) }
+		rows := box[1 : len(box)-3]
+		cols := newDayColumns(30, len(inner(rows[0])))
+		for r, row := range rows {
+			got := inner(row)[cols.x(2)]
+			if r == len(rows)-1 && got != markUnknown || r < len(rows)-1 && got != ' ' {
+				t.Errorf("tab %s row %d: Jun 3 = %q:\n%s", keys, r, got, strings.Join(box, "\n"))
+			}
+		}
+	}
+}
+
+// A long repository name is shortened in a trend's title, so the selected
+// day's value stays visible on narrow terminals.
+func TestTrendTitleKeepsTheSelectedValue(t *testing.T) {
+	for _, lang := range i18n.Langs() {
+		for _, w := range []int{60, 75, 80} {
+			m, _ := newTestModel(t, lang, w, 24)
+			press(m, "3", "down", "down", "enter")
+			rp := m.detailRepository()
+			if rp == nil || !strings.Contains(rp.Name, "a-very-long") {
+				t.Fatalf("fixture: opened %+v", rp)
+			}
+			box := chartBox(t, screen(m), m.metricLabel())
+			sel := m.report().Days[m.detailRows.cursor].Date
+			want := m.cat.T("chart.selected", "date", m.cat.Date(sel), "value", "")
+			if !strings.Contains(box[0], want) || !strings.Contains(box[0], "octo-test/a-") {
+				t.Errorf("%s %d columns: title %q lacks %q or the name", lang, w, box[0], want)
 			}
 		}
 	}

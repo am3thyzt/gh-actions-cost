@@ -275,7 +275,7 @@ func plot(spec chartSpec, w, h int) (lines []string, compact bool) {
 
 	g := newGrid(rows, pw)
 	if spec.line {
-		drawLine(g, spec, cols, sc.top, rows)
+		drawLine(g, spec, cols, sc.top, rows, rule)
 	} else {
 		drawBars(g, spec, cols, sc.top, rows)
 	}
@@ -317,7 +317,9 @@ func drawBars(g grid, spec chartSpec, cols dayColumns, top usage.Decimal, rows i
 		}
 		sel := i == spec.sel
 		x := cols.x(i)
-		if mark, ok := dayMark(p); ok && level(p, top, rows) == 0 {
+		// An unknown day gets no bar, even when some of its rows had
+		// values: a partial sum would read as the day's total.
+		if mark, ok := dayMark(p); ok && (p.value.Unknown || level(p, top, rows) == 0) {
 			for c := range cols.bw {
 				g.set(rows-1, x+c, mark, sel)
 			}
@@ -353,8 +355,10 @@ func dayMark(p point) (rune, bool) {
 // drawLine draws running totals as a line of Braille dots, two across and
 // four down per cell, joining neighboring days with known values. The
 // line stops at an unknown value or a day that has not started, so it
-// never suggests values that were not reported.
-func drawLine(g grid, spec chartSpec, cols dayColumns, top usage.Decimal, rows int) {
+// never suggests values that were not reported. Day markers go on the axis
+// line, so they never cut the line; without an axis line they go on the
+// bottom row.
+func drawLine(g grid, spec chartSpec, cols dayColumns, top usage.Decimal, rows int, rule bool) {
 	h := rows * 4
 	dot := func(p point) int { // dots above the bottom
 		if top.Sign() <= 0 || p.value.Value.Sign() <= 0 {
@@ -403,11 +407,14 @@ func drawLine(g grid, spec chartSpec, cols dayColumns, top usage.Decimal, rows i
 			continue
 		}
 		c := cols.center(i)
-		if mark, ok := dayMark(p); ok {
+		marked := false
+		if mark, ok := dayMark(p); ok && !rule {
 			g.set(rows-1, c, mark, i == spec.sel)
+			marked = true
 		}
-		if i == spec.sel && p.drawable() {
-			g.set(rows-1-dot(p)/4, c, markPoint, true)
+		// The selected point; a marker in the same cell stays, highlighted.
+		if r := rows - 1 - dot(p)/4; i == spec.sel && p.drawable() && !(marked && r == rows-1) {
+			g.set(r, c, markPoint, true)
 		}
 	}
 }
@@ -445,39 +452,67 @@ func abs(v int) int {
 	return v
 }
 
+// Styles of axis line cells.
+const (
+	axisRule  = iota // the faint rule and its ticks
+	axisMark         // a day marker
+	axisShown        // the provisional or selected day, in the accent color
+)
+
 // axisLine draws the zero line under the plot, with a tick under each
-// labeled day and the provisional day marked by tildes.
+// labeled day and the provisional day marked by tildes. Under a line it
+// also carries each day's marker, beside the tilde of a provisional day.
 func axisLine(spec chartSpec, cols dayColumns, labels dateAxis, zero string, yw int, compact bool) string {
 	line := []rune(strings.Repeat("─", cols.w))
-	for _, l := range labels.labels {
-		if l.center >= 0 && l.center < len(line) {
-			line[l.center] = '┴'
+	style := make([]int, len(line))
+	put := func(c int, r rune, st int) {
+		if c >= 0 && c < len(line) {
+			line[c], style[c] = r, st
 		}
 	}
+	for _, l := range labels.labels {
+		put(l.center, '┴', axisRule)
+	}
 	for i, p := range spec.points {
-		if !p.started || !p.provisional {
+		if !p.started {
+			continue
+		}
+		c := cols.center(i)
+		mark, marked := dayMark(p)
+		if spec.line && marked {
+			st := axisMark
+			if i == spec.sel {
+				st = axisShown
+			}
+			put(c, mark, st)
+		}
+		if !p.provisional {
 			continue
 		}
 		from, to := cols.x(i), cols.x(i)+cols.bw
 		if spec.line {
-			from, to = cols.center(i), cols.center(i)+1
+			from, to = c, c+1
+			if marked {
+				from, to = c+1, c+2
+			}
 		}
-		for c := from; c < min(to, len(line)); c++ {
-			line[c] = markProvisional
+		for x := from; x < to; x++ {
+			put(x, markProvisional, axisShown)
 		}
 	}
-	// The rule is faint; the provisional marker stands out from it.
 	var b strings.Builder
 	for start := 0; start < len(line); {
 		end := start
-		tilde := line[start] == markProvisional
-		for end < len(line) && (line[end] == markProvisional) == tilde {
+		for end < len(line) && style[end] == style[start] {
 			end++
 		}
-		if tilde {
-			b.WriteString(accent(string(line[start:end])))
-		} else {
-			b.WriteString(faint(string(line[start:end])))
+		switch run := string(line[start:end]); style[start] {
+		case axisRule:
+			b.WriteString(faint(run))
+		case axisMark:
+			b.WriteString(run)
+		default:
+			b.WriteString(accent(run))
 		}
 		start = end
 	}

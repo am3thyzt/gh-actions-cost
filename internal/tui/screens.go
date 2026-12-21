@@ -102,29 +102,39 @@ func (m *Model) costPageRows() int {
 
 // chart draws the daily series ps in a box w columns wide and h lines
 // high: bars for daily values, a line for running totals. The title gives
-// the selected day's exact value, and the largest value when the value
-// axis does not fit. focused marks a chart that shares the focused list's
-// selection.
-func (m *Model) chart(title string, ps []point, sel, w, h int, focused bool) []string {
+// the metric, then name when it is not empty, the largest value when the
+// value axis does not fit and the selected day's exact value. A long name
+// is shortened first, so the values stay in the title. focused marks a
+// chart that shares the focused list's selection.
+func (m *Model) chart(title, name string, ps []point, sel, w, h int, focused bool) []string {
 	spec := chartSpec{points: ps, sel: sel, line: m.cumulative, usd: m.metric == metricNet,
 		unit: " " + m.cat.T("unit.minutes")}
 	lines, compact := plot(spec, w-4, boxLines(max(chartBoxMin, h)))
+	var values string
 	if top := scaleMax(ps); compact && top.Sign() > 0 {
-		title += " · " + m.cat.T("chart.max", "value", m.metricValue(usage.Measure{Value: top}))
+		values += " · " + m.cat.T("chart.max", "value", m.metricValue(usage.Measure{Value: top}))
 	}
 	if r := m.report(); sel >= 0 && sel < len(ps) && ps[sel].started && r != nil && sel < len(r.Days) {
-		title += " · " + m.cat.T("chart.selected", "date", m.cat.Date(r.Days[sel].Date), "value", m.metricValue(ps[sel].value))
+		values += " · " + m.cat.T("chart.selected", "date", m.cat.Date(r.Days[sel].Date), "value", m.metricValue(ps[sel].value))
 	}
-	return panelBox(title, lines, w, focused, "")
+	if name != "" {
+		// panelBox fits a title in w-6 columns.
+		room := w - 6 - width(title) - width(values) - width(" · ")
+		title += " · " + truncate(name, max(minNameW, room))
+	}
+	return panelBox(title+values, lines, w, focused, "")
 }
+
+// minNameW is the fewest columns a shortened name keeps in a chart title.
+const minNameW = 8
 
 // chartAndList renders a chart and a list box laid out by p. A chart with
 // no height is left out. The chart and the list share one selection, so
 // they share the focus too.
-func (m *Model) chartAndList(p pair, title string, ps []point, sel int, list []string, focused bool) []string {
+func (m *Model) chartAndList(p pair, title, name string, ps []point, sel int, list []string, focused bool) []string {
 	var out []string
 	if p.chartH > 0 {
-		out = m.chart(title, ps, sel, p.chartW, p.chartH, focused)
+		out = m.chart(title, name, ps, sel, p.chartW, p.chartH, focused)
 	}
 	if p.beside {
 		return beside(out, list, p.chartW)
@@ -154,7 +164,7 @@ func (m *Model) overviewBody(w, h int) []string {
 		}
 		out := beside(box(m.cat.T("overview.this_month"), summary, lw), box(m.topTitle(), top, w-lw), lw)
 		if rest := h - len(out); rest >= chartBoxMin {
-			out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, rest, false)...)
+			out = append(out, m.chart(m.metricLabel(), "", m.dayPoints(), m.selectedDay(), w, rest, false)...)
 		}
 		return out
 	}
@@ -173,7 +183,7 @@ func (m *Model) overviewBody(w, h int) []string {
 			topH = 0
 		}
 	}
-	out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, rest-topH, false)...)
+	out = append(out, m.chart(m.metricLabel(), "", m.dayPoints(), m.selectedDay(), w, rest-topH, false)...)
 	if topH > 0 {
 		out = append(out, box(m.topTitle(), m.topRepoLines(topH-2, w-4), w)...)
 	}
@@ -364,7 +374,7 @@ func (m *Model) dailyBody(w, h int) []string {
 		title += " · " + m.cat.T("sort.by_metric", "metric", m.metricName())
 	}
 	list := panelBox(title, lines, p.listW, focused, m.rangeLabel(m.days.offset, page, len(rows)))
-	return m.chartAndList(p, m.metricLabel(), m.dayPoints(), m.selectedDay(), list, focused)
+	return m.chartAndList(p, m.metricLabel(), "", m.dayPoints(), m.selectedDay(), list, focused)
 }
 
 // dayNote explains the state of a day in words, not only by color.
@@ -505,7 +515,7 @@ func (m *Model) repoDetailBody(w, h int) []string {
 	}
 	list := panelBox(m.cat.T("detail.repo_title", "name", m.repoName(rp.Name)), lines, p.listW, focused,
 		m.rangeLabel(m.detailRows.offset, page, len(r.Days)))
-	return m.chartAndList(p, m.metricLabel()+" · "+m.repoName(rp.Name), ps, m.detailRows.cursor, list, focused)
+	return m.chartAndList(p, m.metricLabel(), m.repoName(rp.Name), ps, m.detailRows.cursor, list, focused)
 }
 
 // --- Costs ---
