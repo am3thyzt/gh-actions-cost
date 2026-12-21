@@ -204,7 +204,8 @@ func TestCostsChartOpensTheDay(t *testing.T) {
 func TestCostsKeysReadNothing(t *testing.T) {
 	m, f := newTestModel(t, "en", 100, 30)
 	before := len(f.reads)
-	press(m, "4", "up", "g", "pgup", "home", "end", "tab", "down", "end", "tab", "enter", "esc", "g", "m")
+	press(m, "4", "up", "g", "pgup", "home", "end", "tab", "down", "end", "enter", "down", "esc", "tab", "down",
+		"shift+tab", "shift+tab", "enter", "esc", "g", "m")
 	for _, size := range layoutSizes {
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		m.render()

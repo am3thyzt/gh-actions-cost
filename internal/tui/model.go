@@ -74,6 +74,9 @@ const (
 	detailNone detail = iota
 	detailDay
 	detailRepo
+	// detailCost lists the repositories of the selected Costs breakdown
+	// row at the full height.
+	detailCost
 )
 
 // list is a scrollable selection.
@@ -152,7 +155,13 @@ type Model struct {
 
 	days  list
 	repos list
-	skus  list // the Costs breakdown, which scrolls without a selection
+	skus  list // the Costs breakdown
+	// costRepos scrolls the repositories of the selected breakdown row. It
+	// belongs to the row costReposOf and starts at the top for another.
+	costRepos   list
+	costReposOf string
+	// costCache holds the breakdown rows' repositories for a report.
+	costCache costContribCache
 	// topRepos is the Overview ranking and dayRepos the selected day's
 	// repositories on Overview. dayRepos belongs to day index dayReposOf
 	// and starts at the top again for another day.
@@ -161,8 +170,8 @@ type Model struct {
 	// detail is open in the Daily or Repositories view.
 	detail     detail
 	detailRepo string // repository name of a repository detail
-	// detailRows is the selected day of a repository detail, or the
-	// selected repository of a day detail.
+	// detailRows is the selected day of a repository detail, the selected
+	// repository of a day detail, or the scroll position of a cost detail.
 	detailRows list
 	// daySKUs scrolls the SKUs of the repository selected in a day detail.
 	// It belongs to daySKUsOf and starts at the top again for another day
@@ -279,6 +288,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.key(msg.String())
 	}
 	m.followDay()
+	m.followCost()
 	return m, cmd
 }
 
@@ -327,6 +337,8 @@ type selection struct {
 	// Names of the selected repositories in Repositories, the Overview
 	// ranking, the Overview day list and an open day detail.
 	repo, top, dayRepo, detailRepo named
+	// cost is the key of the selected Costs breakdown row.
+	cost named
 }
 
 // named is the name of a selected repository, if one was selected.
@@ -339,6 +351,9 @@ func (m *Model) selection() selection {
 	s := selection{day: m.selectedDay()}
 	if rows := m.repoRows(); len(rows) > 0 {
 		s.repo = named{rows[clamp(m.repos.cursor, 0, len(rows)-1)].Name, true}
+	}
+	if cr, ok := m.selectedCostRow(); ok {
+		s.cost = named{costKey(cr), true}
 	}
 	if rows := m.topRepoRows(); len(rows) > 0 {
 		s.top = named{rows[clamp(m.topRepos.cursor, 0, len(rows)-1)].Name, true}
@@ -375,6 +390,7 @@ func (m *Model) restoreSelection(s selection) {
 	dayName := func(r usage.RepositoryTotals) string { return r.Name }
 	m.repos.cursor = find(m.repoRows(), repoName, s.repo, m.repos.cursor)
 	m.topRepos.cursor = find(m.topRepoRows(), repoName, s.top, m.topRepos.cursor)
+	m.skus.cursor = find(m.costRows(), costKey, s.cost, m.skus.cursor)
 	if m.selectedDay() == s.day {
 		m.dayRepos.cursor = find(m.dayRepoRows(), dayName, s.dayRepo, m.dayRepos.cursor)
 		if m.detail == detailDay {
@@ -395,7 +411,7 @@ func (m *Model) resetSelection() {
 	}
 	m.days = list{cursor: m.defaultDay(r)}
 	m.days.center(m.dayLen(), m.dailyRows())
-	m.repos, m.skus, m.topRepos, m.dayRepos = list{}, list{}, list{}, list{}
+	m.repos, m.skus, m.costRepos, m.topRepos, m.dayRepos = list{}, list{}, list{}, list{}, list{}
 	m.closeDetail()
 }
 
@@ -592,7 +608,7 @@ func (m *Model) switchMonth(delta int) tea.Cmd {
 	}
 	m.period = p
 	m.closeDetail()
-	m.days, m.repos, m.skus, m.topRepos, m.dayRepos = list{}, list{}, list{}, list{}, list{}
+	m.days, m.repos, m.skus, m.costRepos, m.topRepos, m.dayRepos = list{}, list{}, list{}, list{}, list{}, list{}
 	if st := m.months[p]; st != nil && st.data != nil {
 		// Show the month already in memory at once. The read below lets the
 		// loader apply its freshness window; it makes no request while the
@@ -626,6 +642,9 @@ func (m *Model) openDetail() {
 	case panelRepos:
 		rows := m.repoRows()
 		m.openRepo(rows[clamp(m.repos.cursor, 0, len(rows)-1)].Name, m.defaultDayIndex(r))
+	case panelCostItems:
+		m.detail, m.detailRows = detailCost, list{}
+		m.focus[screenCostDetail] = panelNone
 	case panelOverviewTop:
 		// The trend starts at the day selected on Overview.
 		rows := m.topRepoRows()
@@ -656,7 +675,8 @@ func (m *Model) closeDetailKeepRow() {
 func (m *Model) keepVisible() {
 	m.days.show(m.dayLen(), m.dailyRows())
 	m.repos.show(len(m.repoRows()), m.repoPageRows())
-	m.skus.clampScroll(m.skuLen(), m.costPageRows())
+	m.skus.show(m.skuLen(), m.costPageRows())
+	m.costRepos.clampScroll(len(m.selectedCostContribs()), m.costReposPageRows())
 	if m.report() != nil {
 		// Hidden lists keep their position for when they come back.
 		l := m.overviewLayout(m.width, m.bodyHeight())
@@ -667,7 +687,11 @@ func (m *Model) keepVisible() {
 			m.dayRepos.show(len(m.dayRepoRows()), l.dayRows)
 		}
 	}
-	if m.detail != detailNone {
+	switch m.detail {
+	case detailNone:
+	case detailCost:
+		m.detailRows.clampScroll(m.detailLen(), m.detailPageRows())
+	default:
 		m.detailRows.show(m.detailLen(), m.detailPageRows())
 	}
 	if m.detail == detailDay {

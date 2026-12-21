@@ -40,6 +40,8 @@ func (m *Model) pageRows() int {
 		return m.repoPageRows()
 	case m.tab == tabCosts && m.focused() == panelCostsChart:
 		return dayWeekPage
+	case m.tab == tabCosts && m.focused() == panelCostRepos:
+		return m.costReposPageRows()
 	case m.tab == tabCosts:
 		return m.costPageRows()
 	case m.tab == tabOverview:
@@ -72,8 +74,11 @@ func (m *Model) dailyRows() int {
 
 func (m *Model) detailPageRows() int {
 	h := m.bodyHeight()
-	if m.detail == detailDay {
+	switch m.detail {
+	case detailDay:
 		return m.dayLayout(m.width, h).listRows()
+	case detailCost:
+		return listRows(m.costDetailH(), 0)
 	}
 	return listRows(m.repoTrendPair(m.width, h).listH, 0)
 }

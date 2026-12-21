@@ -271,6 +271,8 @@ func (m *Model) detailLen() int {
 		if r := m.report(); r != nil {
 			return len(r.Days)
 		}
+	case detailCost:
+		return len(m.selectedCostContribs())
 	}
 	return 0
 }
