@@ -43,8 +43,9 @@ type pointDisplay struct {
 	NetText     *string `json:"netText"`
 }
 
-// seriesDay is one day of a chart series. Both points are null for a day
-// that has not started, which must be left blank rather than drawn as zero.
+// seriesDay is one day of a chart series. A series has null in place of a
+// day that has not started, which must be left blank rather than drawn as
+// zero.
 type seriesDay struct {
 	Daily      *pointDisplay `json:"daily"`
 	Cumulative *pointDisplay `json:"cumulative"`
@@ -58,7 +59,7 @@ type repositoryDisplay struct {
 	Share shareDisplay `json:"share"`
 	// Days is the repository's daily series, aligned with
 	// report.result.daily.
-	Days []seriesDay `json:"days"`
+	Days []*seriesDay `json:"days"`
 }
 
 // skuDisplay formats one SKU row, aligned with report.result.skus. The
@@ -103,7 +104,7 @@ type reportDisplay struct {
 	Categories   categoriesDisplay   `json:"categories"`
 	Forecast     forecastDisplay     `json:"forecast"`
 	Budget       budgetDisplay       `json:"budget"`
-	Days         []seriesDay         `json:"days"`
+	Days         []*seriesDay        `json:"days"`
 	Repositories []repositoryDisplay `json:"repositories"`
 	SKUs         []skuDisplay        `json:"skus"`
 }
@@ -173,8 +174,8 @@ func share(part, total usage.Measure) *string {
 // newSeries returns the daily and running totals of a series, like the
 // terminal UI's charts. Days that have not started are null. A running
 // total stays unknown after the first unknown day.
-func newSeries(days []usage.Day, totals func(i int) usage.Totals) []seriesDay {
-	out := make([]seriesDay, len(days))
+func newSeries(days []usage.Day, totals func(i int) usage.Totals) []*seriesDay {
+	out := make([]*seriesDay, len(days))
 	var runMin, runNet usage.Measure
 	for i := range days {
 		if !days[i].Known() {
@@ -183,7 +184,7 @@ func newSeries(days []usage.Day, totals func(i int) usage.Totals) []seriesDay {
 		t := totals(i)
 		runMin = addMeasure(runMin, t.Minutes)
 		runNet = addMeasure(runNet, t.Net)
-		out[i] = seriesDay{
+		out[i] = &seriesDay{
 			Daily:      newPoint(t.Minutes, t.Net),
 			Cumulative: newPoint(runMin, runNet),
 		}

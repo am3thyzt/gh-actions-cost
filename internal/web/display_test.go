@@ -135,7 +135,7 @@ func TestDisplaySeries(t *testing.T) {
 		t.Errorf("today = %s %+v", resp.Report.Result.Daily[9].Status, days[9])
 	}
 	for i := 10; i < 30; i++ {
-		if days[i].Daily != nil || days[i].Cumulative != nil || resp.Display.Repositories[0].Days[i].Daily != nil {
+		if days[i] != nil || resp.Display.Repositories[0].Days[i] != nil {
 			t.Fatalf("future day %d = %+v", i+1, days[i])
 		}
 	}
