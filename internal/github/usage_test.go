@@ -467,3 +467,99 @@ func TestBillingAccessError(t *testing.T) {
 		}
 	}
 }
+
+func TestCanceledLaterPageCachesNothing(t *testing.T) {
+	next := "https://api.github.com" + usagePath + "?year=2026&month=6&page=2"
+	p2 := fixture(t, "usage-2026-06-page2.json")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := &fakeAPI{}
+	f.handle = pagedAPI(t, next, func(w http.ResponseWriter, r *http.Request) {
+		cancel() // the caller gives up while page 2 is loading
+		writeJSON(w, http.StatusBadGateway, []byte(`{"message":"Server Error"}`), nil)
+	})
+	c, _ := newTestClient(t, f)
+	s, err := c.Usage(ctx, june, false)
+	if !errors.Is(err, context.Canceled) || s != nil {
+		t.Fatalf("Usage = %+v, %v; want context.Canceled", s, err)
+	}
+	if n := len(c.cache); n != 0 {
+		t.Fatalf("cache entries after cancel = %d, want 0", n)
+	}
+
+	// The next read starts over and returns the whole month.
+	f.set(pagedAPI(t, next, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, p2, nil)
+	}))
+	got := mustUsage(t, c, june)
+	if len(got.Source.Items) != 4 || len(got.Source.Gaps) != 0 {
+		t.Errorf("items = %d, gaps = %v; want the whole month", len(got.Source.Items), got.Source.Gaps)
+	}
+}
+
+func TestCanceledRefreshIsNotStale(t *testing.T) {
+	f := &fakeAPI{handle: billingAPI(t)}
+	c, _ := newTestClient(t, f)
+	good := mustUsage(t, c, june)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	f.set(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		writeJSON(w, http.StatusBadGateway, []byte(`{"message":"Server Error"}`), nil)
+	})
+	s, err := c.Usage(ctx, june, true)
+	if !errors.Is(err, context.Canceled) || s != nil {
+		t.Fatalf("Usage = %+v, %v; want context.Canceled", s, err)
+	}
+	f.set(billingAPI(t))
+	again := mustUsage(t, c, june)
+	if again.Stale || !again.FetchedAt.Equal(good.FetchedAt) {
+		t.Errorf("cached snapshot changed after a canceled refresh: %+v", again)
+	}
+}
+
+func TestPartialSnapshotHasShortWindow(t *testing.T) {
+	next := "https://api.github.com" + usagePath + "?year=2026&month=6&page=2"
+	f := &fakeAPI{}
+	f.handle = pagedAPI(t, next, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusBadGateway, []byte(`{"message":"Server Error"}`), nil)
+	})
+	c, clk := newTestClient(t, f)
+	mustUsage(t, c, june)
+	base := f.count()
+
+	clk.advance(30 * time.Second)
+	mustUsage(t, c, june)
+	if f.count() != base {
+		t.Fatalf("partial snapshot re-read within a minute: %d requests", f.count()-base)
+	}
+	clk.advance(time.Minute)
+	mustUsage(t, c, june)
+	if f.count() == base {
+		t.Fatal("partial snapshot was reused after a minute")
+	}
+}
+
+func TestWindowFollowsFetchMonth(t *testing.T) {
+	f := &fakeAPI{handle: billingAPI(t)}
+	c, clk := newTestClient(t, f)
+	// June 30, 23:50 UTC: June is still the current month.
+	clk.advance(20*24*time.Hour + 11*time.Hour + 50*time.Minute)
+	mustUsage(t, c, june)
+	base := f.count()
+
+	// July 1, 00:10 UTC. June has closed, but this snapshot was read while it
+	// was current, so it keeps the 15-minute window rather than 24 hours.
+	clk.advance(20 * time.Minute)
+	mustUsage(t, c, june)
+	if f.count() != base+1 {
+		t.Fatalf("requests after the month closed = %d, want 1", f.count()-base)
+	}
+
+	// The new read happened after June closed, so it is kept for a day.
+	clk.advance(time.Hour)
+	mustUsage(t, c, june)
+	if f.count() != base+1 {
+		t.Fatalf("closed-month snapshot re-read after an hour: %d", f.count()-base-1)
+	}
+}
