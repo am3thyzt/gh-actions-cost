@@ -1,0 +1,380 @@
+package tui
+
+import (
+	"strconv"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/am3thyzt/gh-actions-cost/internal/i18n"
+	"github.com/am3thyzt/gh-actions-cost/internal/usage"
+)
+
+// Minimum terminal size for the full layout.
+const (
+	minWidth  = 60
+	minHeight = 16
+	// wideWidth switches Overview to side-by-side panels.
+	wideWidth = 100
+)
+
+// View renders the screen in the alternate screen buffer, so the terminal
+// is restored on exit.
+func (m *Model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	v.WindowTitle = "gh actions-cost"
+	return v
+}
+
+// render returns the screen as exactly m.height lines of m.width columns.
+func (m *Model) render() string {
+	w, h := m.width, m.height
+	if w < minWidth || h < minHeight {
+		lines := wrap(m.cat.T("screen.too_small",
+			"width", strconv.Itoa(w), "height", strconv.Itoa(h),
+			"min_width", strconv.Itoa(minWidth), "min_height", strconv.Itoa(minHeight)), max(1, w))
+		return frame(lines, w, h)
+	}
+	warnings := m.warningLines(w)
+	bodyH := h - 4 - len(warnings)
+	var body []string
+	switch {
+	case m.help:
+		body = m.helpBody(w, bodyH)
+	case m.report() == nil:
+		body = m.noDataBody(w, bodyH)
+	default:
+		switch m.tab {
+		case tabOverview:
+			body = m.overviewBody(w, bodyH)
+		case tabDaily:
+			body = m.dailyBody(w, bodyH)
+		case tabRepos:
+			body = m.reposBody(w, bodyH)
+		case tabCosts:
+			body = m.costsBody(w, bodyH)
+		}
+	}
+	lines := []string{m.header(w), faint(strings.Repeat("─", w))}
+	lines = append(lines, frameLines(body, w, bodyH)...)
+	lines = append(lines, warnings...)
+	lines = append(lines, m.statusLine(w), m.keysLine(w))
+	return frame(lines, w, h)
+}
+
+// frame pads or cuts lines to exactly h lines of w columns.
+func frame(lines []string, w, h int) string {
+	return strings.Join(frameLines(lines, w, h), "\n")
+}
+
+func frameLines(lines []string, w, h int) []string {
+	out := make([]string, h)
+	for i := range out {
+		if i < len(lines) {
+			out[i] = fit(lines[i], w)
+		} else {
+			out[i] = strings.Repeat(" ", w)
+		}
+	}
+	return out
+}
+
+// header shows the product, the selected UTC month and the tabs. The active
+// tab has brackets as well as reverse video.
+func (m *Model) header(w int) string {
+	left := " " + bold("gh actions-cost") + "  " + m.cat.T("header.month", "month", m.cat.Month(m.period))
+	var tabs []string
+	for t := range tabCount {
+		label := m.cat.T(tabKeys[t])
+		if t == m.tab {
+			tabs = append(tabs, reverse(bold("["+label+"]")))
+		} else {
+			tabs = append(tabs, " "+label+" ")
+		}
+	}
+	right := strings.Join(tabs, " ")
+	if width(left)+width(right)+3 > w {
+		// Narrow terminals keep the month and the tabs.
+		left = " " + m.cat.T("header.month", "month", m.cat.Month(m.period))
+	}
+	gap := w - width(left) - width(right) - 1
+	if gap < 2 {
+		return left + "  " + right
+	}
+	return left + strings.Repeat(" ", gap) + right
+}
+
+var tabKeys = [tabCount]string{"tab.overview", "tab.daily", "tab.repositories", "tab.costs"}
+
+// statusLine shows when the report was read, its freshness and the result
+// of the last action.
+func (m *Model) statusLine(w int) string {
+	st := m.current()
+	var parts []string
+	switch {
+	case st.data != nil:
+		parts = append(parts, m.cat.T("status.read_at", "time", m.cat.Clock(st.data.FetchedAt)))
+		if st.data.Stale {
+			parts = append(parts, warnText("! "+m.cat.T("status.stale")))
+		} else {
+			parts = append(parts, m.cat.T("status.fresh"))
+		}
+		if usage.PeriodOf(m.cfg.Now()) == m.period {
+			parts = append(parts, m.cat.T("status.provisional"))
+		}
+	case st.err != nil:
+		parts = append(parts, errText("!! "+m.cat.T("status.failed")))
+	}
+	if st.loading {
+		parts = append(parts, accent(m.cat.T("status.loading")))
+	}
+	line := " " + strings.Join(parts, " · ")
+	if m.notice != "" {
+		// The result of the last action comes first, so it stays visible on
+		// narrow terminals.
+		n := m.notice
+		if m.noticeErr {
+			n = errText("!! " + n)
+		} else {
+			n = accent(n)
+		}
+		line = " " + n + "   " + strings.TrimPrefix(line, " ")
+	}
+	return line
+}
+
+// keysLine lists the shortcuts that apply to the current view.
+func (m *Model) keysLine(w int) string {
+	var keys []string
+	add := func(k, label string) { keys = append(keys, bold(k)+" "+m.cat.T(label)) }
+	switch {
+	case m.help:
+		add("?", "key.close_help")
+		add("q", "key.quit")
+	case m.detail != detailNone:
+		add("↑↓", "key.select")
+		add("Esc", "key.back")
+		add("m", "key.metric")
+		add("g", "key.cumulative")
+		add("q", "key.quit")
+	default:
+		add("←→", "key.tabs")
+		switch m.tab {
+		case tabDaily, tabRepos:
+			add("↑↓", "key.select")
+			add("Enter", "key.open")
+			add("s", "key.sort")
+		case tabCosts:
+			add("↑↓", "key.scroll")
+			if m.cfg.OpenBilling != nil {
+				add("b", "key.billing")
+			}
+		}
+		add("[ ]", "key.month")
+		add("m", "key.metric")
+		if m.tab == tabDaily || m.tab == tabOverview {
+			add("g", "key.cumulative")
+		}
+		add("r", "key.refresh")
+		add("o", "key.web")
+		add("?", "key.help")
+		add("q", "key.quit")
+	}
+	// The last two shortcuts, help and quit, always stay visible. Others
+	// are dropped from the end rather than cut in half; help lists them.
+	n := len(keys)
+	tail := ""
+	if n >= 2 && !m.help {
+		tail = keys[n-2] + "  " + keys[n-1]
+		keys = keys[:n-2]
+	} else {
+		tail, keys = strings.Join(keys, "  "), nil
+	}
+	line := " "
+	for _, k := range keys {
+		if width(line)+width(k)+2+width(tail) > w {
+			break
+		}
+		line += k + "  "
+	}
+	return line + tail
+}
+
+// warningLines lists warnings that stay visible outside scrolling tables.
+func (m *Model) warningLines(w int) []string {
+	st := m.current()
+	if st.data == nil || m.help {
+		return nil
+	}
+	var msgs []string
+	if st.data.Stale {
+		msgs = append(msgs, m.cat.T("warn.stale", "time", m.cat.Clock(st.data.FetchedAt), "error", firstLine(st.data.StaleErr)))
+	}
+	for _, wn := range st.data.Report.Warnings {
+		switch wn.Code {
+		case usage.WarningPartialReport:
+			msgs = append(msgs, m.cat.T("warn.partial"))
+		case usage.WarningUnknownValue:
+			msgs = append(msgs, m.cat.T("warn.unknown_value", "rows", strconv.Itoa(wn.Rows)))
+		case usage.WarningInvalidDate:
+			msgs = append(msgs, m.cat.T("warn.invalid_date", "rows", strconv.Itoa(wn.Rows)))
+		case usage.WarningOutOfPeriod:
+			msgs = append(msgs, m.cat.T("warn.out_of_period", "rows", strconv.Itoa(wn.Rows)))
+		}
+	}
+	const maxLines = 3
+	var lines []string
+	for _, msg := range msgs {
+		for _, l := range wrap("! "+msg, w-2) {
+			lines = append(lines, " "+warnText(l))
+		}
+	}
+	if len(lines) > maxLines {
+		lines = append(lines[:maxLines-1], " "+warnText(truncate(m.cat.T("warn.more", "count", strconv.Itoa(len(msgs))), w-2)))
+	}
+	return lines
+}
+
+// noDataBody shows loading or a failure when no report is available.
+func (m *Model) noDataBody(w, h int) []string {
+	st := m.current()
+	if st.err == nil {
+		return []string{"", " " + accent(m.cat.T("state.loading", "month", m.cat.Month(m.period)))}
+	}
+	lines := []string{"", " " + errText("!! "+m.cat.T("state.failed", "month", m.cat.Month(m.period))), ""}
+	for _, l := range sanitizeLines(st.err.Error()) {
+		for _, wl := range wrap(l, w-4) {
+			lines = append(lines, "   "+wl)
+		}
+	}
+	lines = append(lines, "", " "+m.cat.T("state.retry"))
+	return lines
+}
+
+// helpBody lists every key.
+func (m *Model) helpBody(w, h int) []string {
+	rows := [][2]string{
+		{"← → / Tab", "help.tabs"},
+		{"1-4", "help.tab_number"},
+		{"↑ ↓ / PgUp PgDn", "help.select"},
+		{"Enter", "help.open"},
+		{"Esc", "help.back"},
+		{"[ ]", "help.month"},
+		{"m", "help.metric"},
+		{"g", "help.cumulative"},
+		{"s", "help.sort"},
+		{"r", "help.refresh"},
+		{"b", "help.billing"},
+		{"o", "help.web"},
+		{"?", "help.help"},
+		{"q / Ctrl+C", "help.quit"},
+	}
+	const keyW = 18
+	inner := make([]string, 0, len(rows)+2)
+	for _, r := range rows {
+		for i, l := range wrap(m.cat.T(r[1]), w-4-keyW) {
+			k := ""
+			if i == 0 {
+				k = r[0]
+			}
+			inner = append(inner, bold(padRight(k, keyW))+l)
+		}
+	}
+	inner = append(inner, "")
+	inner = append(inner, wrap(m.cat.T("help.note"), w-4)...)
+	return box(m.cat.T("help.title"), inner, w)
+}
+
+// box draws a bordered panel w columns wide around lines.
+func box(title string, lines []string, w int) []string {
+	inner := w - 4
+	t := truncate(title, max(0, inner-2))
+	top := faint("╭─ ") + bold(t) + faint(" "+strings.Repeat("─", max(0, w-5-width(t)))+"╮")
+	out := []string{top}
+	for _, l := range lines {
+		out = append(out, faint("│")+" "+fit(l, inner)+" "+faint("│"))
+	}
+	out = append(out, faint("╰"+strings.Repeat("─", max(0, w-2))+"╯"))
+	return out
+}
+
+// boxLines returns how many content lines fit in a box of total height h.
+func boxLines(h int) int { return max(0, h-2) }
+
+// measure formats a measure with f, or the unknown label.
+func (m *Model) measure(v usage.Measure, f func(usage.Decimal) string) string {
+	if v.Unknown {
+		return m.cat.T("value.unknown")
+	}
+	return f(v.Value)
+}
+
+// minutes formats runner minutes exactly.
+func (m *Model) minutes(v usage.Measure) string {
+	return m.measure(v, i18n.Number)
+}
+
+// usd formats an amount in USD.
+func (m *Model) usd(v usage.Measure) string {
+	return m.measure(v, i18n.USD)
+}
+
+// metricValue formats v in the active metric.
+func (m *Model) metricValue(v usage.Measure) string {
+	if m.metric == metricNet {
+		return m.usd(v)
+	}
+	return m.minutes(v)
+}
+
+// metricLabel names the active metric, daily or cumulative.
+func (m *Model) metricLabel() string {
+	key := "metric.minutes"
+	if m.metric == metricNet {
+		key = "metric.net"
+	}
+	if m.cumulative {
+		return m.cat.T("chart.cumulative", "metric", m.cat.T(key))
+	}
+	return m.cat.T("chart.daily", "metric", m.cat.T(key))
+}
+
+// incompleteMark flags totals that may be understated.
+func incompleteMark(t usage.Totals) string {
+	if t.Incomplete {
+		return warnText(" !")
+	}
+	return ""
+}
+
+// repoName is the display name of a repository, with a label for usage
+// without a repository.
+func (m *Model) repoName(name string) string {
+	if name == "" {
+		return m.cat.T("repo.unattributed")
+	}
+	return sanitize(name)
+}
+
+// share formats part as a share of total, or "" when total is zero or
+// unknown, since a share of nothing is meaningless.
+func share(part, total usage.Measure) string {
+	if part.Unknown || total.Unknown {
+		return ""
+	}
+	p, ok := usage.Share(part.Value, total.Value)
+	if !ok {
+		return ""
+	}
+	return i18n.Percent(p)
+}
+
+// row renders a table row. The selected row has a text marker and reverse
+// video.
+func row(selected bool, cells string) string {
+	if selected {
+		return reverse("›" + cells)
+	}
+	return " " + cells
+}
