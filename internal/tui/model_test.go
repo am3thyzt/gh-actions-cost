@@ -186,7 +186,11 @@ func TestRepositoriesRankAndOpenTrend(t *testing.T) {
 	if got := names(); !slices.Equal(got, want) {
 		t.Errorf("by name = %q (unattributed must stay last)", got)
 	}
-	press(m, "enter")
+	// Sorting keeps the selected repository.
+	if rows := m.repoRows(); rows[m.repos.cursor].Name != "octo-test/demo-app" {
+		t.Errorf("selected after sorting = %q", rows[m.repos.cursor].Name)
+	}
+	press(m, "home", "enter")
 	if m.detail != detailRepo || m.detailRepo != want[0] {
 		t.Fatalf("detail = %d %q", m.detail, m.detailRepo)
 	}

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"github.com/am3thyzt/gh-actions-cost/internal/i18n"
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 )
 
@@ -176,10 +175,10 @@ func (m *Model) dayLayout(w, h int) detailLayout {
 func (m *Model) skuCells(rows []*usage.Group) (names, qtys []string, amounts [3][]string) {
 	names = []string{m.cat.T("column.sku")}
 	qtys = []string{m.cat.T("column.quantity")}
-	amounts = [3][]string{{m.cat.T("column.gross")}, {m.cat.T("column.discounts")}, {m.cat.T("column.net")}}
+	amounts = [3][]string{{m.cat.T("column.gross")}, {m.cat.T("column.discounts")}, {m.cat.T("tui.column.net")}}
 	for _, g := range rows {
 		names = append(names, sanitize(g.SKU))
-		qtys = append(qtys, m.measure(g.Quantity, i18n.Number)+" "+sanitize(g.Unit))
+		qtys = append(qtys, m.quantity(g.Quantity, g.Unit))
 		for j, v := range []usage.Measure{g.Gross, g.Discount, g.Net} {
 			amounts[j] = append(amounts[j], m.usd(v))
 		}
@@ -228,7 +227,7 @@ func (m *Model) dayReposTable(sum []string, l detailLayout, w int) []string {
 	}
 	nameW := nameWidth(names, 12, avail)
 	header := " " + padRight(m.cat.T("column.repository"), nameW) + " " +
-		padLeft(m.cat.T("column.minutes"), colNum) + " " + padLeft(m.cat.T("column.net"), colNum)
+		padLeft(m.cat.T("tui.column.minutes"), colNum) + " " + padLeft(m.cat.T("tui.column.net"), colNum)
 	if showShare {
 		header += " " + padLeft(m.cat.T("column.share"), colShare)
 	}
@@ -273,7 +272,7 @@ func (m *Model) daySKUsBox(l detailLayout, w int) []string {
 	names, qtys, amounts := m.skuCells(rows)
 	itemW, qtyW, amtW := amountColumns(w-4, names, qtys, amounts)
 	cells := func(i int) string {
-		s := padRight(names[i], itemW) + " " + padLeft(qtys[i], qtyW)
+		s := padMiddle(names[i], itemW) + " " + padLeft(qtys[i], qtyW)
 		for j := range amtW {
 			s += " " + padLeft(amounts[j][i], amtW[j])
 		}
@@ -342,8 +341,8 @@ func (m *Model) dayCompareLines(i, n int) []string {
 	mtd := toDate(r, i)
 	cols := [5][3]string{
 		{"", m.dayLabel(d.Date), m.cat.T("detail.to_date")},
-		{m.cat.T("column.minutes"), m.minutes(d.Minutes), m.minutes(mtd.Minutes)},
-		{m.cat.T("column.net"), m.usd(d.Net), m.usd(mtd.Net)},
+		{m.cat.T("tui.column.minutes"), m.minutes(d.Minutes), m.minutes(mtd.Minutes)},
+		{m.cat.T("tui.column.net"), m.usd(d.Net), m.usd(mtd.Net)},
 		{m.cat.T("column.gross"), m.usd(d.Gross), m.usd(mtd.Gross)},
 		{m.cat.T("column.discounts"), m.usd(d.Discount), m.usd(mtd.Discount)},
 	}

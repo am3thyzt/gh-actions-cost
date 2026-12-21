@@ -86,8 +86,10 @@ func TestDashboardMatchesTerminalUI(t *testing.T) {
 					want = append(want, *rd.Share.RunnerMinutes)
 				}
 			}
+			// The terminal UI shortens units, such as min and GBh, and rounds
+			// storage quantities to two decimal places, which these fit.
 			for i, s := range resp.Report.Result.SKUs {
-				want = append(want, s.SKU, text(d.SKUs[i].Quantity)+" "+s.Unit, text(d.SKUs[i].GrossCost))
+				want = append(want, s.SKU, text(d.SKUs[i].Quantity)+" ", text(d.SKUs[i].GrossCost))
 			}
 			for _, w := range want {
 				if w == "<nil>" || !strings.Contains(screen, w) {

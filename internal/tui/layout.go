@@ -170,15 +170,19 @@ func itemFloor(names []string) int {
 }
 
 // quantityFloor is the width that keeps the number of every quantity and
-// the first character of its unit, such as "1,670 M…" or "860 分".
+// its unit: whole for short units such as min, 分 and GBh, and otherwise
+// two columns and an ellipsis, such as "1,670 Fi…".
 func quantityFloor(qtys []string) int {
 	n := 0
 	for _, q := range qtys[1:] {
-		num, _, _ := strings.Cut(q, " ")
-		n = max(n, width(num))
+		num, unit, _ := strings.Cut(q, " ")
+		n = max(n, width(num)+1+min(width(unit), shortUnitW))
 	}
-	return n + 3
+	return n
 }
+
+// shortUnitW is the widest unit label a quantity always keeps whole.
+const shortUnitW = 3
 
 // amountTableW is the narrowest box that shows every quantity whole and
 // items of up to maxItemW columns whole, with amounts as wide as their

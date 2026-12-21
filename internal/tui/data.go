@@ -30,7 +30,8 @@ func cmpMeasure(a, b usage.Measure) int {
 }
 
 // dayRows returns indexes into Report.Days in display order: by date, or by
-// the active metric with days that have not started last.
+// the active metric, largest first, with unknown values after known ones,
+// days that have not started last and equal values in date order.
 func (m *Model) dayRows() []int {
 	r := m.report()
 	if r == nil {
@@ -74,6 +75,48 @@ func (m *Model) selectedDay() int {
 		return -1
 	}
 	return rows[clamp(m.days.cursor, 0, len(rows)-1)]
+}
+
+// canSort reports whether s reorders the current view: the Daily list of
+// days and the Repositories list, but not their details or other views.
+func (m *Model) canSort() bool {
+	if m.report() == nil || m.detail != detailNone {
+		return false
+	}
+	switch m.tab {
+	case tabDaily:
+		return m.dayLen() > 0
+	case tabRepos:
+		return len(m.repoRows()) > 0
+	}
+	return false
+}
+
+// metricOrder names the order of a list sorted by the active metric, with
+// its direction: the largest value first.
+func (m *Model) metricOrder() string {
+	if m.metric == metricNet {
+		return m.cat.T("sort.net")
+	}
+	return m.cat.T("sort.minutes")
+}
+
+// dayOrder names the order of the Daily list: dates, oldest first, or the
+// active metric.
+func (m *Model) dayOrder() string {
+	if m.sortByMetric {
+		return m.metricOrder()
+	}
+	return m.cat.T("sort.date")
+}
+
+// repoOrder names the order of the Repositories list: the active metric or
+// names.
+func (m *Model) repoOrder() string {
+	if m.sortByName {
+		return m.cat.T("sort.name")
+	}
+	return m.metricOrder()
 }
 
 // repoRows returns the repositories in display order: by the active metric
