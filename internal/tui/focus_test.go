@@ -73,8 +73,8 @@ func manyReposSource(t *testing.T, n int) *usage.Source {
 	return src
 }
 
-// Only interactive panels take the focus: lists with a selection, and
-// lists that scroll while they are clipped.
+// Only interactive panels take the focus: charts and lists with a
+// selection, and lists that scroll while they are clipped.
 func TestFocusTargetsPerView(t *testing.T) {
 	cases := []struct {
 		name string
@@ -82,9 +82,11 @@ func TestFocusTargetsPerView(t *testing.T) {
 		keys []string
 		want []panel
 	}{
-		{"Overview", 80, 24, []string{"1"}, nil},
+		{"Overview", 80, 24, []string{"1"}, []panel{panelOverviewChart, panelOverviewTop}},
+		{"wide Overview", 120, 36, []string{"1"}, []panel{panelOverviewChart, panelOverviewDayRepos, panelOverviewTop}},
+		{"Overview on an empty day", 120, 36, []string{"1", "up", "up"}, []panel{panelOverviewChart, panelOverviewTop}},
 		{"Daily", 80, 24, []string{"2"}, []panel{panelDays}},
-		{"day detail that fits", 80, 24, []string{"2", "enter"}, nil},
+		{"day detail", 80, 24, []string{"2", "enter"}, []panel{panelDayRepos}},
 		{"Repositories", 80, 24, []string{"3"}, []panel{panelRepos}},
 		{"repository detail", 80, 24, []string{"3", "enter"}, []panel{panelRepoDays}},
 		{"clipped Costs", 60, 15, []string{"4"}, []panel{panelCostItems}},
@@ -98,18 +100,16 @@ func TestFocusTargetsPerView(t *testing.T) {
 			t.Errorf("%s: targets = %v, want %v", c.name, got, c.want)
 		}
 	}
-	// A clipped day detail scrolls.
+	// Nothing to focus without a report or without repositories, except
+	// the Overview chart.
 	m, f := newTestModel(t, "en", 80, 24)
-	f.sources[june] = manyReposSource(t, 20)
-	press(m, "r", "2", "up", "enter")
-	if got := m.focusTargets(); !slices.Equal(got, []panel{panelDayRepos}) {
-		t.Errorf("clipped day detail: targets = %v", got)
-	}
-	// Nothing to focus without a report or without repositories.
-	m, f = newTestModel(t, "en", 80, 24)
 	press(m, "[", "3")
 	if got := m.focusTargets(); got != nil {
 		t.Errorf("empty month: targets = %v", got)
+	}
+	press(m, "1")
+	if got := m.focusTargets(); !slices.Equal(got, []panel{panelOverviewChart}) {
+		t.Errorf("empty month Overview: targets = %v", got)
 	}
 	f.err = fmt.Errorf("offline")
 	m.months = map[usage.Period]*month{}
@@ -123,7 +123,7 @@ func TestFocusTargetsPerView(t *testing.T) {
 // Tab and Shift+Tab move the focus within a view and never change tabs;
 // with one panel or none, they change nothing.
 func TestTabKeysMoveFocusNotTabs(t *testing.T) {
-	for _, start := range []string{"1", "2", "3", "4"} {
+	for _, start := range []string{"2", "3", "4"} {
 		m, _ := newTestModel(t, "en", 60, 15)
 		press(m, start)
 		tb, f, days, repos := m.tab, m.focused(), m.days, m.repos
@@ -132,9 +132,26 @@ func TestTabKeysMoveFocusNotTabs(t *testing.T) {
 			t.Errorf("tab %s: tab = %d, focus = %v", start, m.tab, m.focused())
 		}
 	}
-	// A view with several panels cycles through them. Today's views have
-	// at most one, so the remembered choice of a view is set directly.
-	m, _ := newTestModel(t, "en", 80, 24)
+	// Overview cycles through its panels in both directions, wrapping at
+	// either end, and remembers the choice.
+	m, _ := newTestModel(t, "en", 120, 36)
+	press(m, "1")
+	want := []panel{panelOverviewChart, panelOverviewDayRepos, panelOverviewTop}
+	for i := range 4 {
+		if got := m.focused(); got != want[i%3] {
+			t.Errorf("after %d Tab: focus = %v, want %v", i, got, want[i%3])
+		}
+		press(m, "tab")
+	}
+	press(m, "shift+tab")
+	if m.focused() != panelOverviewChart || m.tab != tabOverview {
+		t.Errorf("Shift+Tab: focus = %v, tab = %d", m.focused(), m.tab)
+	}
+	press(m, "shift+tab", "2", "1")
+	if m.focused() != panelOverviewTop {
+		t.Errorf("Shift+Tab wraps and is kept: focus = %v", m.focused())
+	}
+	// A remembered panel that is not in the view falls back to the first.
 	press(m, "2")
 	m.focus[screenDaily] = panelCostItems // not a Daily panel
 	if m.focused() != panelDays {
@@ -173,17 +190,10 @@ func TestMovementKeysInTheFocusedList(t *testing.T) {
 	if m.repos != repos {
 		t.Error("an unfocused list moved")
 	}
-	// Overview has no interactive panel: nothing moves.
-	press(m, "1")
-	days := m.days
-	press(m, "down", "j", "end", "pgdown", "ctrl+d")
-	if m.days != days {
-		t.Errorf("Overview moved the Daily selection: %+v, want %+v", m.days, days)
-	}
 }
 
-// The Costs breakdown and a day's repositories open nothing, so they
-// scroll without a cursor and show the visible range when clipped.
+// The Costs breakdown opens nothing, so it scrolls without a cursor and
+// shows the visible range when clipped.
 func TestScrollingPanelsHaveNoCursor(t *testing.T) {
 	for _, lang := range i18n.Langs() {
 		m, _ := newTestModel(t, lang, 60, 15)
@@ -218,19 +228,33 @@ func TestScrollingPanelsHaveNoCursor(t *testing.T) {
 			t.Errorf("%s: key line lacks scrolling: %q", lang, stripStyles(m.keysLine(m.width)))
 		}
 	}
+}
 
+// A day's repositories open nothing, so their selection is marked • and
+// the list shows its visible range when clipped.
+func TestDayDetailSelectsWithoutOpening(t *testing.T) {
 	m, f := newTestModel(t, "en", 80, 24)
 	f.sources[june] = manyReposSource(t, 20)
 	press(m, "r", "2", "up", "enter")
-	if m.detail != detailDay || m.focused() != panelDayRepos {
-		t.Fatalf("detail = %d, focus = %v", m.detail, m.focused())
+	if m.detail != detailDay || m.focused() != panelDayRepos || m.detailRows.cursor != 0 {
+		t.Fatalf("detail = %d, focus = %v, cursor = %d", m.detail, m.focused(), m.detailRows.cursor)
 	}
+	page := m.detailPageRows()
 	press(m, "ctrl+d")
-	if want := min(halfPage(m.detailPageRows()), m.detailLen()-m.detailPageRows()); m.detailRows.offset != want {
-		t.Errorf("ctrl+d: offset = %d, want %d", m.detailRows.offset, want)
+	if m.detailRows.cursor != halfPage(page) {
+		t.Errorf("ctrl+d: cursor = %d, want %d", m.detailRows.cursor, halfPage(page))
 	}
-	if s := screen(m); strings.ContainsAny(s, "›•") || !strings.Contains(s, "of 21") {
+	press(m, "end")
+	if m.detailRows.cursor != 20 || m.detailRows.offset != 21-page {
+		t.Errorf("end: %+v", m.detailRows)
+	}
+	s := screen(m)
+	if strings.Contains(s, "›") || !strings.Contains(s, "•") || !strings.Contains(s, "of 21") {
 		t.Errorf("day detail:\n%s", s)
+	}
+	press(m, "enter")
+	if m.detail != detailDay {
+		t.Error("Enter in a day detail changed it")
 	}
 }
 
@@ -366,12 +390,13 @@ func TestKeysLineShowsRelevantActions(t *testing.T) {
 		keys       []string
 		want, deny []string
 	}{
-		{"Overview", []string{"1"}, []string{"←→", "g "}, []string{"↑↓", "Enter", "Tab", "Esc"}},
+		{"Overview", []string{"1"}, []string{"←→", "g ", "↑↓ select", "Enter", "Tab"}, []string{"Esc", "s sort"}},
+		{"Overview detail", []string{"1", "enter"}, []string{"Esc", "↑↓ select"}, []string{"←→", "Enter", "g "}},
 		{"Daily today", []string{"2"}, []string{"↑↓ select", "Enter", "s sort"}, []string{"Esc", "Tab"}},
 		{"Daily future", []string{"2", "end"}, []string{"↑↓ select"}, []string{"Enter"}},
 		{"Repositories", []string{"3"}, []string{"↑↓ select", "Enter"}, []string{"g "}},
 		{"repository detail", []string{"3", "enter"}, []string{"↑↓ select", "Esc", "g "}, []string{"Enter", "←→"}},
-		{"day detail", []string{"2", "enter"}, []string{"Esc", "m "}, []string{"↑↓", "Enter", "g "}},
+		{"day detail", []string{"2", "enter"}, []string{"Esc", "m ", "↑↓ select"}, []string{"Enter", "g "}},
 		{"Costs", []string{"4"}, []string{"b billing"}, []string{"↑↓", "Enter", "s sort"}},
 	}
 	for _, c := range cases {
@@ -394,10 +419,6 @@ func TestKeysLineShowsRelevantActions(t *testing.T) {
 // Enter opens details only where a row shows ›.
 func TestEnterOnlyWhereMarked(t *testing.T) {
 	m, _ := newTestModel(t, "en", 80, 24)
-	press(m, "1", "enter")
-	if m.detail != detailNone {
-		t.Error("Enter on Overview opened a detail")
-	}
 	press(m, "4", "enter")
 	if m.detail != detailNone {
 		t.Error("Enter on Costs opened a detail")

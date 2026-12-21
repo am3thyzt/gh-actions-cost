@@ -41,7 +41,15 @@ func (m *Model) render() string {
 	default:
 		switch m.tab {
 		case tabOverview:
-			body = m.overviewBody(w, bodyH)
+			// Details opened from Overview stay on its tab.
+			switch m.detail {
+			case detailDay:
+				body = m.dayDetailBody(w, bodyH)
+			case detailRepo:
+				body = m.repoDetailBody(w, bodyH)
+			default:
+				body = m.overviewBody(w, bodyH)
+			}
 		case tabDaily:
 			body = m.dailyBody(w, bodyH)
 		case tabRepos:

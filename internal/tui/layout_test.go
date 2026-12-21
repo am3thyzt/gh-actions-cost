@@ -22,7 +22,7 @@ var layoutSizes = [][2]int{
 // layoutScreens are key sequences that reach every view and detail, with
 // the metric and cumulative toggles.
 var layoutScreens = [][]string{
-	{"1"}, {"m", "g", "1"},
+	{"1"}, {"m", "g", "1"}, {"1", "tab"}, {"1", "shift+tab", "end"}, {"1", "enter"}, {"1", "tab", "enter"}, {"1", "shift+tab", "enter"},
 	{"2"}, {"2", "up", "up", "up"}, {"2", "enter"}, {"m", "2", "enter"},
 	{"3"}, {"3", "down", "down"}, {"3", "enter"}, {"3", "down", "enter", "g"},
 	{"4"}, {"4", "end"},
@@ -99,14 +99,14 @@ func TestLayoutMatrix(t *testing.T) {
 				if !strings.Contains(lines[len(lines)-2], "UTC") {
 					t.Errorf("%s: the status line is missing:\n%s", name, s)
 				}
-				for _, want := range essentials(keys, cat) {
+				for _, want := range essentials(keys, cat, m.detail) {
 					if !strings.Contains(s, want) {
 						t.Errorf("%s: lacks %q:\n%s", name, want, s)
 					}
 				}
 				// › promises details on Enter, so only lists that open
 				// details show it.
-				if opens := keys[0] == "2" || keys[0] == "3"; keys[0] != "?" && (!opens || detailKeys(keys)) {
+				if opens := keys[0] != "4"; keys[0] != "?" && (!opens || detailKeys(keys)) {
 					if strings.Contains(s, "›") {
 						t.Errorf("%s: shows › where Enter opens nothing:\n%s", name, s)
 					}
@@ -118,18 +118,18 @@ func TestLayoutMatrix(t *testing.T) {
 
 // essentials lists text that must stay visible on the screen reached by
 // keys, whatever the size.
-func essentials(keys []string, cat *i18n.Catalog) []string {
+func essentials(keys []string, cat *i18n.Catalog, d detail) []string {
 	switch {
 	case keys[0] == "?":
 		return []string{cat.T("help.title")}
-	case detailKeys(keys) && slices.Contains(keys, "3"):
+	case d == detailRepo:
 		return []string{"•"} // the selected day of a repository's trend
 	case detailKeys(keys):
 		return []string{cat.T("column.repository")}
 	case strings.Contains(strings.Join(keys, " "), "m"):
 		return []string{"$5.28"} // the net total, also in the minutes view
 	case keys[0] == "1":
-		return []string{"860", "$5.28"}
+		return []string{"860", "$5.28", "▲"}
 	case keys[0] == "4" && slices.Contains(keys, "end"):
 		return []string{"$6.00", "$0.72", "$5.28"} // the breakdown may scroll past the runners
 	case keys[0] == "4":
@@ -318,38 +318,42 @@ func TestResizeSequence(t *testing.T) {
 	seq := [][2]int{{220, 70}, {120, 36}, {80, 24}, {60, 15}, {220, 70}}
 	for _, lang := range i18n.Langs() {
 		for _, keys := range [][]string{
-			{"1"}, {"2", "up", "up", "up", "up"}, {"2", "enter", "down"}, {"3", "down", "down"},
+			{"1"}, {"1", "up", "up"}, {"1", "tab", "down"}, {"1", "shift+tab", "down"}, {"1", "tab", "enter", "down"},
+			{"2", "up", "up", "up", "up"}, {"2", "enter", "down"}, {"3", "down", "down"},
 			{"3", "enter", "up", "up"}, {"4", "end"}, {"?", "down", "down"},
 		} {
 			m, _ := newTestModel(t, lang, seq[0][0], seq[0][1])
 			press(m, keys...)
 			first := m.render()
 			day, repo, detail := m.selectedDay(), m.repos.cursor, m.detailRows.cursor
+			top, dayRepo := m.topRepos.cursor, m.dayRepos.cursor
 			for _, size := range seq[1:] {
 				m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				name := fmt.Sprintf("%s %v at %v", lang, keys, size)
 				out := m.render()
 				checkCells(t, name, out, size[0], size[1])
 				checkPanels(t, name, stripStyles(out))
-				if m.selectedDay() != day || m.repos.cursor != repo || m.detailRows.cursor != detail {
+				if m.selectedDay() != day || m.repos.cursor != repo || m.detailRows.cursor != detail ||
+					m.topRepos.cursor != top || m.dayRepos.cursor != dayRepo {
 					t.Errorf("%s: the selection changed", name)
 				}
 				s := stripStyles(out)
 				switch f := m.focused(); {
-				case f == panelDays || f == panelRepos:
+				case f == panelOverviewChart:
+					if !strings.Contains(s, "▲") {
+						t.Errorf("%s: the selected day is not marked:\n%s", name, s)
+					}
+				case f == panelDays || f == panelRepos || f == panelOverviewDayRepos || f == panelOverviewTop:
 					if !strings.Contains(s, "›") {
 						t.Errorf("%s: the selected row is not visible:\n%s", name, s)
 					}
-				case f == panelRepoDays:
+				case f == panelRepoDays || f == panelDayRepos:
 					if !strings.Contains(s, "•") {
 						t.Errorf("%s: the selected day is not visible:\n%s", name, s)
 					}
 				case f.scrolls():
 					// A clipped list shows which rows are visible.
 					want := m.rangeLabel(m.skus.offset, m.costPageRows(), m.skuLen())
-					if f == panelDayRepos {
-						want = m.rangeLabel(m.detailRows.offset, m.detailPageRows(), m.detailLen())
-					}
 					if want == "" || !strings.Contains(s, want) {
 						t.Errorf("%s: the scroll position %q is not shown:\n%s", name, want, s)
 					}
