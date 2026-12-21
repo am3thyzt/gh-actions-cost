@@ -225,6 +225,23 @@ tr.future { color: var(--muted); }
 table.days { min-width: 26rem; }
 .days tbody { display: table-row-group; }
 
+.sort-btn {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sort-btn:hover { color: var(--fg); text-decoration: underline; }
+.name-btn { text-align: left; }
+.costs .category { font-weight: 600; }
+.costs .sku-row th { padding-left: 1.5rem; font-weight: 400; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+
 details.values summary { cursor: pointer; color: var(--accent); width: max-content; }
 details.values .table-wrap { max-height: 20rem; overflow: auto; margin-top: .5rem; }
 
