@@ -18,12 +18,14 @@ var layoutSizes = [][2]int{
 	{60, 15}, {80, 24}, {100, 30}, {120, 36}, {160, 48}, {220, 70}, {180, 15}, {75, 60},
 }
 
-// layoutScreens are key sequences that reach the chart and list views and
-// their details, with the metric and cumulative toggles.
+// layoutScreens are key sequences that reach every view and detail, with
+// the metric and cumulative toggles.
 var layoutScreens = [][]string{
 	{"1"}, {"m", "g", "1"},
 	{"2"}, {"2", "up", "up", "up"}, {"2", "enter"}, {"m", "2", "enter"},
 	{"3"}, {"3", "down", "down"}, {"3", "enter"}, {"3", "down", "enter", "g"},
+	{"4"}, {"4", "end"},
+	{"?"}, {"?", "end"},
 }
 
 // checkCells fails unless out is exactly h lines of exactly w columns.
@@ -110,14 +112,60 @@ func TestLayoutMatrix(t *testing.T) {
 // keys, whatever the size.
 func essentials(keys []string, cat *i18n.Catalog) []string {
 	switch last := keys[len(keys)-1]; {
+	case keys[0] == "?":
+		return []string{cat.T("help.title")}
 	case last == "enter" || (len(keys) > 2 && keys[len(keys)-2] == "enter"):
 		return []string{"›"}
 	case strings.Contains(strings.Join(keys, " "), "m"):
 		return []string{"$5.28"} // the net total, also in the minutes view
 	case keys[0] == "1":
 		return []string{"860", "$5.28"}
+	case keys[0] == "4":
+		return []string{"$6.00", "$0.72", "$5.28", "›"}
 	}
 	return []string{"›"}
+}
+
+// Narrow terminals keep every amount of the Costs breakdown whole.
+func TestCostsKeepAmountsWhenNarrow(t *testing.T) {
+	for _, lang := range i18n.Langs() {
+		cat, _ := i18n.Load(lang)
+		m, _ := newTestModel(t, lang, 60, 15)
+		press(m, "4")
+		s := screen(m)
+		runners := cat.T("category.runner")
+		var line string
+		for _, l := range strings.Split(s, "\n") {
+			if strings.Contains(l, runners) && strings.Contains(l, "$") {
+				line = l
+			}
+		}
+		if !strings.HasSuffix(strings.TrimRight(strings.TrimSuffix(strings.TrimRight(line, "|"), "│"), " "), "$5.28") {
+			t.Errorf("%s: the runner row lost its net cost: %q\n%s", lang, line, s)
+		}
+		if strings.Contains(line, "…") {
+			t.Errorf("%s: the runner row is cut: %q", lang, line)
+		}
+	}
+}
+
+// Short terminals leave the cost notes to the help, where they stay
+// readable.
+func TestCostNotesMoveToHelpWhenShort(t *testing.T) {
+	m, _ := newTestModel(t, "en", 60, 15)
+	press(m, "4")
+	if s := screen(m); strings.Contains(s, "not a final charge") || !strings.Contains(s, "By category and SKU") {
+		t.Errorf("short Costs should keep the breakdown and leave the notes out:\n%s", s)
+	}
+	press(m, "?", "end")
+	if s := screen(m); !strings.Contains(s, "It is not a") || !strings.Contains(s, "Compared locally") {
+		t.Errorf("help lacks the cost notes:\n%s", s)
+	}
+	m, _ = newTestModel(t, "en", 80, 24)
+	press(m, "4")
+	if s := screen(m); !strings.Contains(s, "not a final charge") {
+		t.Errorf("Costs at 80x24 lacks the note:\n%s", s)
+	}
 }
 
 // Larger terminals give the extra rows to charts and lists, so the useful
@@ -198,6 +246,22 @@ func TestChartBesideListWhenWideAndShort(t *testing.T) {
 	}
 }
 
+// Wide terminals put the Costs summary beside the breakdown.
+func TestCostsSideBySideWhenWide(t *testing.T) {
+	m, _ := newTestModel(t, "en", 180, 15)
+	press(m, "4")
+	s := screen(m)
+	found := false
+	for _, l := range strings.Split(s, "\n") {
+		if strings.Contains(l, "Gross cost") && strings.Contains(l, "Item") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("Costs at 180x15 is not side by side:\n%s", s)
+	}
+}
+
 // Amounts stay next to the names on wide terminals, and tables only take
 // the rows they need.
 func TestTablesStayCompactOnWideTerminals(t *testing.T) {
@@ -234,7 +298,7 @@ func TestResizeSequence(t *testing.T) {
 	for _, lang := range i18n.Langs() {
 		for _, keys := range [][]string{
 			{"1"}, {"2", "up", "up", "up", "up"}, {"2", "enter", "down"}, {"3", "down", "down"},
-			{"3", "enter", "up", "up"},
+			{"3", "enter", "up", "up"}, {"4", "end"}, {"?", "down", "down"},
 		} {
 			m, _ := newTestModel(t, lang, seq[0][0], seq[0][1])
 			press(m, keys...)
@@ -249,7 +313,7 @@ func TestResizeSequence(t *testing.T) {
 				if m.selectedDay() != day || m.repos.cursor != repo || m.skus.cursor != sku || m.detailRows.cursor != detail {
 					t.Errorf("%s: the selection changed", name)
 				}
-				if keys[0] != "1" && !strings.Contains(stripStyles(out), "›") {
+				if keys[0] != "?" && keys[0] != "1" && !strings.Contains(stripStyles(out), "›") {
 					t.Errorf("%s: the selected row is not visible:\n%s", name, stripStyles(out))
 				}
 			}
@@ -316,6 +380,37 @@ func TestWarningsFoldInShortTerminals(t *testing.T) {
 	}
 }
 
+// The help scrolls when it does not fit and shows which lines are visible.
+func TestHelpScrollsWhenShort(t *testing.T) {
+	m, _ := newTestModel(t, "en", 60, 15)
+	press(m, "?")
+	s := screen(m)
+	if !strings.Contains(s, "Keys · 1–9 of") || !strings.Contains(s, "↑↓ scroll") {
+		t.Fatalf("help is not marked as scrolling:\n%s", s)
+	}
+	press(m, "down", "j")
+	if s := screen(m); !strings.Contains(s, "Keys · 3–11 of") {
+		t.Errorf("help did not scroll:\n%s", s)
+	}
+	press(m, "end", "down")
+	if s := screen(m); !strings.Contains(s, "or changed.") {
+		t.Errorf("help end does not show the last note:\n%s", s)
+	}
+	press(m, "home")
+	if s := screen(m); !strings.Contains(s, "Keys · 1–9 of") {
+		t.Errorf("home did not return to the top:\n%s", s)
+	}
+	press(m, "x")
+	if m.help {
+		t.Error("another key did not close the help")
+	}
+	m, _ = newTestModel(t, "en", 220, 70)
+	press(m, "?")
+	if s := screen(m); strings.Contains(s, "↑↓ scroll") || strings.Contains(s, " of ") && strings.Contains(s, "Keys ·") {
+		t.Errorf("help scrolls although it fits:\n%s", s)
+	}
+}
+
 func TestSplit(t *testing.T) {
 	for _, c := range []struct{ h, need, chart, list int }{
 		{7, 10, 0, 7},    // too short for both: the list keeps the rows
@@ -378,11 +473,11 @@ func TestLayoutMatrixWithUnusualData(t *testing.T) {
 		keys  [][]string
 	}{
 		{"many rows", func(f *fakeLoader) { f.sources[june] = manySource(t) },
-			[][]string{{"1"}, {"2", "enter"}, {"3", "end"}, {"3", "down", "enter"}}},
+			[][]string{{"1"}, {"2", "enter"}, {"3", "end"}, {"3", "down", "enter"}, {"4", "end"}}},
 		{"empty month", func(f *fakeLoader) { f.sources[june] = &usage.Source{} },
-			[][]string{{"1"}, {"2"}, {"2", "enter"}, {"3"}, {"3", "enter"}}},
+			[][]string{{"1"}, {"2"}, {"2", "enter"}, {"3"}, {"3", "enter"}, {"4"}}},
 		{"failed read", func(f *fakeLoader) { f.err = fmt.Errorf("HTTP 502 from api.github.com\nretry later") },
-			[][]string{{"1"}, {"2"}, {"3"}}},
+			[][]string{{"1"}, {"2"}, {"4"}}},
 	}
 	for _, c := range cases {
 		for _, lang := range i18n.Langs() {
@@ -401,5 +496,70 @@ func TestLayoutMatrixWithUnusualData(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Costs keeps the breakdown, its selected row and the net cost at every
+// supported height, with or without a warning line, and offers scrolling
+// only while the breakdown is shown.
+func TestCostsBreakdownAtShortHeights(t *testing.T) {
+	warned := sampleSource(t)
+	warned.Gaps = []usage.Gap{{Code: "page_failed"}}
+	for _, lang := range i18n.Langs() {
+		cat, _ := i18n.Load(lang)
+		for _, size := range [][2]int{{60, 12}, {60, 13}, {60, 14}, {149, 13}, {149, 12}, {100, 12}} {
+			for _, warn := range []bool{false, true} {
+				for _, target := range []string{"", "5"} {
+					m, f := newTestModel(t, lang, size[0], size[1])
+					if warn {
+						f.sources[june] = warned
+					}
+					if target != "" {
+						f.target = decimal(t, target)
+					}
+					press(m, "r", "4")
+					name := fmt.Sprintf("%s %v warning=%t budget=%q", lang, size, warn, target)
+					if warn && len(m.warningLines(m.width)) != 1 {
+						t.Fatalf("%s: want one warning line", name)
+					}
+					out := m.render()
+					checkCells(t, name, out, size[0], size[1])
+					s := stripStyles(out)
+					checkPanels(t, name, s)
+					if !strings.Contains(s, cat.T("costs.breakdown")) || !strings.Contains(s, "›"+cat.T("category.runner")) {
+						t.Errorf("%s: the breakdown or its selected row is missing:\n%s", name, s)
+					}
+					if !strings.Contains(s, "$5.28") {
+						t.Errorf("%s: the net cost is missing:\n%s", name, s)
+					}
+					keys := strings.Split(s, "\n")[size[1]-1]
+					if !strings.Contains(keys, "↑↓") {
+						t.Errorf("%s: the key line lacks scrolling: %q", name, keys)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The key line offers scrolling in Costs only while the breakdown is on
+// screen.
+func TestCostsKeysWithoutBreakdown(t *testing.T) {
+	m, _ := newTestModel(t, "en", 60, 12)
+	press(m, "4")
+	if l := m.costsLayout(m.width, 6); l.tableH != 0 {
+		t.Fatalf("a 6-row body should leave no room for the breakdown, got %d rows", l.tableH)
+	}
+	if !strings.Contains(m.keysLine(m.width), "↑↓") {
+		t.Error("the breakdown fits at 60x12, so scrolling should be offered")
+	}
+	// No report: nothing to scroll.
+	m, f := newTestModel(t, "en", 60, 12)
+	f.err = fmt.Errorf("offline")
+	m.months = map[usage.Period]*month{}
+	run(m, m.Init())
+	press(m, "4")
+	if strings.Contains(stripStyles(m.keysLine(m.width)), "↑↓") {
+		t.Errorf("no report, yet scrolling is offered: %q", stripStyles(m.keysLine(m.width)))
 	}
 }

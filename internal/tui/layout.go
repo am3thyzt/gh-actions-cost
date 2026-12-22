@@ -17,6 +17,8 @@ const (
 	// than tallBody, so both keep the full height.
 	besideWidth = 120
 	tallBody    = 18
+	// costsBesideWidth puts the Costs summary beside the breakdown.
+	costsBesideWidth = 150
 	// shortHeight limits warnings to one line, so short terminals keep
 	// their rows for totals.
 	shortHeight = 20

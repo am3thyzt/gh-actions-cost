@@ -241,7 +241,7 @@ func TestCatalogHasEveryKey(t *testing.T) {
 		have[k] = true
 	}
 	files, _ := filepath.Glob("*.go")
-	re := regexp.MustCompile(`"((?:budget|category|chart|column|costs|daily|day|detail|forecast|header|help|key|metric|notice|overview|repo|repos|screen|sort|state|status|summary|tab|unit|value|warn)\.[a-z_]+)"`)
+	re := regexp.MustCompile(`"((?:budget|category|chart|column|costs|daily|day|detail|forecast|header|help|key|metric|notice|overview|repo|repos|screen|scroll|sort|state|status|summary|tab|unit|value|warn)\.[a-z_]+)"`)
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue

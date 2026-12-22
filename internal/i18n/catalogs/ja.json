@@ -90,6 +90,7 @@
   "repos.selected": "選択中: {name}",
   "repos.title": "リポジトリ（{count} 件）",
   "screen.too_small": "端末のサイズは {width}×{height} です。{min_width}×{min_height} 以上に広げるか、q で終了してください。",
+  "scroll.range": "{total} 行中 {first}–{last}",
   "sort.by_metric": "{metric}順",
   "sort.by_name": "名前順",
   "state.failed": "{month} の使用量を取得できませんでした",

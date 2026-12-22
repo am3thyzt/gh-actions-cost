@@ -144,6 +144,9 @@ func (m *Model) keysLine(w int) string {
 	add := func(k, label string) { keys = append(keys, bold(k)+" "+m.cat.T(label)) }
 	switch {
 	case m.help:
+		if m.helpClipped() {
+			add("↑↓", "key.scroll")
+		}
 		add("?", "key.close_help")
 		add("q", "key.quit")
 	case m.detail != detailNone:
@@ -160,7 +163,9 @@ func (m *Model) keysLine(w int) string {
 			add("Enter", "key.open")
 			add("s", "key.sort")
 		case tabCosts:
-			add("↑↓", "key.scroll")
+			if m.report() != nil && m.costsLayout(w, m.bodyHeight()).tableH > 0 {
+				add("↑↓", "key.scroll") // only while the breakdown is shown
+			}
 			if m.cfg.OpenBilling != nil {
 				add("b", "key.billing")
 			}
@@ -256,8 +261,29 @@ func (m *Model) noDataBody(w, h int) []string {
 	return lines
 }
 
-// helpBody lists every key.
+// helpBody shows the keys in a box of at most h rows. When the list does
+// not fit, it scrolls and the title shows the visible range.
 func (m *Model) helpBody(w, h int) []string {
+	inner := m.helpLines(w)
+	page := boxLines(h)
+	if len(inner) <= page {
+		return box(m.cat.T("help.title"), inner, w)
+	}
+	off := clamp(m.helpOffset, 0, len(inner)-page)
+	title := m.cat.T("help.title") + " · " + m.cat.T("scroll.range",
+		"first", strconv.Itoa(off+1), "last", strconv.Itoa(off+page), "total", strconv.Itoa(len(inner)))
+	return box(title, inner[off:off+page], w)
+}
+
+// helpClipped reports whether the help needs scrolling at the current size.
+func (m *Model) helpClipped() bool {
+	return len(m.helpLines(m.width)) > boxLines(m.height-4)
+}
+
+// helpLines lists every key, then notes on time zones, reads and costs.
+// The cost notes also appear in Costs, which leaves them out of short
+// terminals.
+func (m *Model) helpLines(w int) []string {
 	rows := [][2]string{
 		{"← → / Tab", "help.tabs"},
 		{"1-4", "help.tab_number"},
@@ -285,9 +311,11 @@ func (m *Model) helpBody(w, h int) []string {
 			inner = append(inner, bold(padRight(k, keyW))+l)
 		}
 	}
-	inner = append(inner, "")
-	inner = append(inner, wrap(m.cat.T("help.note"), w-4)...)
-	return box(m.cat.T("help.title"), inner, w)
+	for _, key := range []string{"help.note", "costs.note", "budget.local_only"} {
+		inner = append(inner, "")
+		inner = append(inner, wrap(m.cat.T(key), w-4)...)
+	}
+	return inner
 }
 
 // box draws a bordered panel w columns wide around lines.
