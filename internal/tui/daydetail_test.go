@@ -498,6 +498,9 @@ func TestCostsKeepSKUNamesApart(t *testing.T) {
 			m, f := newTestModel(t, lang, size[0], size[1])
 			f.sources[june] = skuSource(t, 0) // runner, macOS, Windows, storage and a long name
 			press(m, "r", "4")
+			if m.focused() == panelCostsChart {
+				press(m, "tab")
+			}
 			seen := map[string]bool{}
 			for range m.skuLen() {
 				for _, l := range strings.Split(screen(m), "\n") {

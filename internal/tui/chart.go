@@ -24,6 +24,9 @@ const (
 	markProvisional = '~'
 	markSelected    = '▲'
 	markPoint       = '●'
+	// markShade fills the background series of a chart, such as gross
+	// cost behind net cost, so the two differ without color.
+	markShade = '░'
 )
 
 // point is one day of a chart.
@@ -43,10 +46,13 @@ func (p point) drawable() bool { return p.started && !p.value.Unknown }
 // minutes followed by unit.
 type chartSpec struct {
 	points []point
-	sel    int  // selected point, or -1
-	line   bool // a connected line, for running totals, instead of bars
-	usd    bool
-	unit   string // suffix of minute ticks, such as " min"
+	// back is an optional series drawn behind points as shaded columns,
+	// aligned with points by day. It shares the value axis.
+	back []point
+	sel  int  // selected point, or -1
+	line bool // a connected line, for running totals, instead of bars
+	usd  bool
+	unit string // suffix of minute ticks, such as " min"
 }
 
 // scaleMax returns the largest known value, or zero.
@@ -56,6 +62,15 @@ func scaleMax(ps []point) usage.Decimal {
 		if p.drawable() && p.value.Value.Cmp(top) > 0 {
 			top = p.value.Value
 		}
+	}
+	return top
+}
+
+// max returns the largest known value of both series, or zero.
+func (s chartSpec) max() usage.Decimal {
+	top := scaleMax(s.points)
+	if b := scaleMax(s.back); b.Cmp(top) > 0 {
+		top = b
 	}
 	return top
 }
@@ -244,7 +259,7 @@ func plot(spec chartSpec, w, h int) (lines []string, compact bool) {
 	if spec.usd {
 		unit, _ = usage.NewDecimal(1).Quo(usage.NewDecimal(100))
 	}
-	sc := niceScale(scaleMax(spec.points), clamp((rows+1)/2, 1, 8), unit)
+	sc := niceScale(spec.max(), clamp((rows+1)/2, 1, 8), unit)
 	label := func(v usage.Decimal) string {
 		if spec.usd {
 			return i18n.USD(v)
@@ -274,6 +289,7 @@ func plot(spec chartSpec, w, h int) (lines []string, compact bool) {
 	cols := newDayColumns(n, pw)
 
 	g := newGrid(rows, pw)
+	drawShade(g, spec, cols, sc.top, rows)
 	if spec.line {
 		drawLine(g, spec, cols, sc.top, rows, rule)
 	} else {
@@ -330,6 +346,29 @@ func drawBars(g grid, spec chartSpec, cols dayColumns, top usage.Decimal, rows i
 			}
 			for c := range cols.bw {
 				g.set(r, x+c, ch, sel)
+			}
+		}
+	}
+}
+
+// drawShade draws the background series as columns of shade from the
+// bottom, as wide as the bars or, under a line, as an area up to the next
+// day that has started, rounded up to whole cells so that a positive value
+// always shows. The main series is drawn over it.
+func drawShade(g grid, spec chartSpec, cols dayColumns, top usage.Decimal, rows int) {
+	for i, p := range spec.back {
+		if !p.drawable() {
+			continue
+		}
+		cells := (level(p, top, rows) + 7) / 8
+		// Under a line the shade is an area: each day reaches the next.
+		x, end := cols.x(i), cols.x(i)+cols.bw
+		if spec.line && i+1 < len(spec.back) && spec.back[i+1].started {
+			end = max(end, cols.x(i+1))
+		}
+		for r := rows - cells; r < rows; r++ {
+			for c := x; c < end; c++ {
+				g.set(r, c, markShade, i == spec.sel)
 			}
 		}
 	}

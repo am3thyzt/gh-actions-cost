@@ -70,7 +70,8 @@ func TestBudgetStates(t *testing.T) {
 		costs        []string
 		absent       []string
 	}{
-		{"absent", "", nil, []string{"No local budget", "config set budget 25"}, []string{"%"}},
+		// The discount rate is a percentage too, but not of a budget.
+		{"absent", "", nil, []string{"No local budget", "config set budget 25"}, []string{"% of"}},
 		{"zero", "0", []string{"Target $0.00 · $5.28 over"}, []string{"Target $0.00 · $5.28 over", "Compared locally"}, []string{"0%", "∞"}},
 		{"exact", "5.28375", []string{"100% of $5.28 · $0.00 left"}, []string{"100% of $5.28 · $0.00 left"}, nil},
 		// Comparisons use unrounded values: $5.28375 is over a $5.28 target.
@@ -123,7 +124,8 @@ func TestBudgetWithUnknownNetCost(t *testing.T) {
 	f.target = decimal(t, "25")
 	press(m, "r", "4")
 	s := screen(m)
-	for _, want := range []string{"Net cost is unknown, so the comparison with $25.00 is unavailable", "unknown", "1 rows had missing"} {
+	// The budget beside the amounts wraps.
+	for _, want := range []string{"Net cost is unknown, so the comparison with $25.00 is", "unavailable", "Net cost             unknown", "1 rows had missing"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("lacks %q:\n%s", want, s)
 		}

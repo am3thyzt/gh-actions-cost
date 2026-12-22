@@ -33,6 +33,10 @@ const (
 	// panelOverviewTop is the Overview ranking. A row opens the
 	// repository's daily trend.
 	panelOverviewTop
+	// panelCostsChart is the Costs chart of gross and net cost. It selects
+	// a day in date order like the Overview chart and shares its
+	// selection.
+	panelCostsChart
 )
 
 // screenID identifies a view that remembers its own focus: a tab or a
@@ -92,9 +96,7 @@ func (m *Model) focusTargets() []panel {
 			p = panelRepoDays
 		}
 	case screenCosts:
-		if l := m.costsLayout(m.width, m.bodyHeight()); l.tableH > 0 && m.skuLen() > listRows(l.tableH, l.hintLines()) {
-			p = panelCostItems
-		}
+		return m.costsTargets()
 	}
 	if p == panelNone {
 		return nil
@@ -111,6 +113,20 @@ func (m *Model) dayDetailTargets() []panel {
 	}
 	if l := m.dayLayout(m.width, m.bodyHeight()); l.partH > 0 && len(m.detailSKURows()) > l.partRows() {
 		ps = append(ps, panelDaySKUs)
+	}
+	return ps
+}
+
+// costsTargets returns the Costs chart when it is shown and a day has
+// started, then the breakdown when it is clipped.
+func (m *Model) costsTargets() []panel {
+	l := m.costsLayout(m.width, m.bodyHeight())
+	var ps []panel
+	if l.chartH > 0 && lastStartedDay(m.report()) >= 0 {
+		ps = append(ps, panelCostsChart)
+	}
+	if l.tableH > 0 && m.skuLen() > listRows(l.tableH, l.hintLines()) {
+		ps = append(ps, panelCostItems)
 	}
 	return ps
 }
@@ -192,7 +208,7 @@ func (m *Model) moveFocused(delta int) {
 		m.repos.move(delta, len(m.repoRows()), h)
 	case panelRepoDays, panelDayRepos:
 		m.detailRows.move(delta, m.detailLen(), h)
-	case panelOverviewChart:
+	case panelOverviewChart, panelCostsChart:
 		m.moveDay(delta)
 	case panelOverviewDayRepos:
 		m.dayRepos.move(delta, len(m.dayRepoRows()), h)
@@ -216,7 +232,7 @@ func (m *Model) canOpen() bool {
 	case panelDays:
 		d := m.selectedDay()
 		return d >= 0 && r.Days[d].Known() // a future day has nothing to break down
-	case panelOverviewChart:
+	case panelOverviewChart, panelCostsChart:
 		return m.overviewDay() >= 0
 	case panelRepos:
 		return len(m.repoRows()) > 0
