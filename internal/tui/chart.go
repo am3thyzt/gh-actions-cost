@@ -75,24 +75,47 @@ func (s chartSpec) max() usage.Decimal {
 	return top
 }
 
-// valueScale is the value axis of a chart: n steps from zero to top.
+// maxTicks bounds the ticks above zero on a value axis.
+const maxTicks = 8
+
+// valueScale is the value axis of a chart. Each step is span whole rows
+// high, so ticks are evenly spaced; top is the value at the top edge of the
+// plot and need not be a tick.
 type valueScale struct {
 	step, top usage.Decimal
-	n         int
+	span      int
 }
 
-// niceScale returns a scale from zero that covers hi in at most most steps.
-// A step is 1, 2, 2.5 or 5 times a power of ten and a multiple of unit, so
-// tick labels never repeat after rounding to unit. Without a positive hi
-// the scale is one unit.
-func niceScale(hi usage.Decimal, most int, unit usage.Decimal) valueScale {
-	most = max(1, most)
+// newValueScale returns the scale from zero of a plot rows high with the
+// smallest step that still shows hi. A step is 1, 2, 2.5 or 5 times a power
+// of ten and a multiple of unit, so tick labels never repeat after rounding
+// to unit. Without a positive hi the scale is one unit.
+func newValueScale(hi usage.Decimal, rows int, unit usage.Decimal) valueScale {
+	rows = max(1, rows)
 	if hi.Sign() <= 0 {
-		return valueScale{step: unit, top: unit, n: 1}
+		return valueScale{step: unit, top: unit, span: rows}
 	}
+	// Two rows per step keep the labels apart; taller plots use more.
+	span := min(rows, max(2, (rows+maxTicks-1)/maxTicks))
+	step := niceStep(hi, rows, span, unit)
+	// Stretch the step while hi still fits, so the values fill the plot.
+	for span < rows && reaches(step, rows, span+1, hi) {
+		span++
+	}
+	top, _ := step.Mul(usage.NewDecimal(int64(rows))).Quo(usage.NewDecimal(int64(span)))
+	return valueScale{step: step, top: top, span: span}
+}
+
+// reaches reports whether rows rows show hi with span rows per step.
+func reaches(step usage.Decimal, rows, span int, hi usage.Decimal) bool {
+	return step.Mul(usage.NewDecimal(int64(rows))).Cmp(hi.Mul(usage.NewDecimal(int64(span)))) >= 0
+}
+
+// niceStep returns the smallest step for newValueScale. hi is positive.
+func niceStep(hi usage.Decimal, rows, span int, unit usage.Decimal) usage.Decimal {
 	// Start a little below the step's magnitude; the loop moves up.
 	e := 0
-	if raw := hi.Float64() / float64(most); raw > 0 && !math.IsInf(raw, 0) {
+	if raw := hi.Float64() * float64(span) / float64(rows); raw > 0 && !math.IsInf(raw, 0) {
 		e = int(math.Floor(math.Log10(raw))) - 1
 	}
 	half, _ := usage.NewDecimal(5).Quo(usage.NewDecimal(2))
@@ -103,11 +126,9 @@ func niceScale(hi usage.Decimal, most int, unit usage.Decimal) valueScale {
 			if step.Cmp(unit) < 0 || !multipleOf(step, unit) {
 				continue
 			}
-			if step.Mul(usage.NewDecimal(int64(most))).Cmp(hi) < 0 {
-				continue
+			if reaches(step, rows, span, hi) {
+				return step
 			}
-			n := steps(hi, step)
-			return valueScale{step: step, top: step.Mul(usage.NewDecimal(int64(n))), n: n}
 		}
 	}
 }
@@ -129,19 +150,6 @@ func pow10(e int) usage.Decimal {
 func multipleOf(d, unit usage.Decimal) bool {
 	q, ok := d.Quo(unit)
 	return ok && q.RoundHalfUp(0).Cmp(q) == 0
-}
-
-// steps returns the fewest steps, at least one, that reach hi.
-func steps(hi, step usage.Decimal) int {
-	q, _ := hi.Quo(step)
-	n := max(1, int(math.Ceil(q.Float64())))
-	for n > 1 && step.Mul(usage.NewDecimal(int64(n-1))).Cmp(hi) >= 0 {
-		n--
-	}
-	for step.Mul(usage.NewDecimal(int64(n))).Cmp(hi) < 0 {
-		n++
-	}
-	return n
 }
 
 // level returns the height of p in eighths, from 0 to rows×8, on a scale
@@ -248,7 +256,7 @@ func (g grid) line(r int) string {
 }
 
 // plot draws spec in a chart body w columns wide and h lines high: a value
-// axis with ticks from zero to a rounded upper bound, the bars or line,
+// axis with evenly spaced ticks from zero, the bars or line,
 // an axis line marking the provisional day, and a date line with day
 // numbers and a caret under the selected day. When the value axis would
 // not leave a column per day, it is left out and compact is true; the
@@ -259,7 +267,7 @@ func plot(spec chartSpec, w, h int) (lines []string, compact bool) {
 	if spec.usd {
 		unit, _ = usage.NewDecimal(1).Quo(usage.NewDecimal(100))
 	}
-	sc := niceScale(spec.max(), clamp((rows+1)/2, 1, 8), unit)
+	sc := newValueScale(spec.max(), rows, unit)
 	label := func(v usage.Decimal) string {
 		if spec.usd {
 			return i18n.USD(v)
@@ -267,17 +275,13 @@ func plot(spec chartSpec, w, h int) (lines []string, compact bool) {
 		return i18n.Number(v) + spec.unit
 	}
 
-	// Value ticks: zero on the axis line, the rest at the top edge of the
-	// row their value reaches. There are at most as many steps as rows,
-	// so every tick gets a row of its own.
+	// Value ticks: zero on the axis line, the rest every span rows above it.
+	// A tick is on the row whose top edge is its value.
 	ticks := make([]string, rows)
 	zero := label(usage.Decimal{})
 	yw := width(zero)
-	for k := 1; k <= sc.n; k++ {
-		r := rows - (2*k*rows+sc.n)/(2*sc.n)
-		if r < 0 || r >= rows || ticks[r] != "" {
-			continue
-		}
+	for k := 1; k*sc.span <= rows; k++ {
+		r := rows - k*sc.span
 		ticks[r] = label(sc.step.Mul(usage.NewDecimal(int64(k))))
 		yw = max(yw, width(ticks[r]))
 	}

@@ -6,6 +6,10 @@ See how many runner minutes your personal GitHub account used, which repositorie
 
 **Status — early development, not released yet.** The terminal UI, the local web dashboard, JSON and CSV exports and the `config` commands work.
 
+![Terminal UI demo with sample data: pick a day with a spike, open its repositories and runner types, then compare repositories, costs and months](docs/assets/tui-en.gif)
+
+*Recorded with sample data.*
+
 ## Usage
 
 ```sh
