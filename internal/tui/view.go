@@ -326,7 +326,7 @@ func (m *Model) helpLines(w int) []string {
 			inner = append(inner, bold(padRight(k, keyW))+l)
 		}
 	}
-	for _, key := range []string{"help.marks", "help.range", "help.note", "costs.note", "budget.local_only"} {
+	for _, key := range []string{"help.marks", "help.chart", "help.range", "help.note", "costs.note", "budget.local_only"} {
 		inner = append(inner, "")
 		inner = append(inner, wrap(m.cat.T(key), w-4)...)
 	}

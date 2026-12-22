@@ -34,9 +34,6 @@ const (
 	chartComfort = 10
 )
 
-// chartBarRows returns the rows of bars in a chart box of total height h.
-func chartBarRows(h int) int { return max(1, h-3) }
-
 // split divides h rows between a chart box and a list box whose content,
 // a header and its rows, needs need rows. The chart gets about two fifths
 // and every row the list cannot use, so short tables are not stretched.
