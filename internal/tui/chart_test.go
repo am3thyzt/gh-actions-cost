@@ -67,52 +67,81 @@ func plotCells(t *testing.T, row string) []rune {
 	return nil
 }
 
-func TestNiceScale(t *testing.T) {
+func TestNewValueScale(t *testing.T) {
 	cent := dec(t, "0.01").Decimal
 	one := usage.NewDecimal(1)
 	for _, c := range []struct {
-		hi        string
-		most      int
-		unit      usage.Decimal
-		step      string
-		top       string
-		intervals int
+		hi   string
+		rows int
+		unit usage.Decimal
+		step string
+		top  string
+		span int
 	}{
-		{"345", 2, one, "200", "400", 2},
-		{"345", 4, one, "100", "400", 4},
-		{"860", 8, one, "200", "1000", 5},
-		{"0", 3, one, "1", "1", 1},            // all zeros: one unit
-		{"0.4", 3, one, "1", "1", 1},          // fractional minutes: whole ticks
-		{"0.003", 3, cent, "0.01", "0.01", 1}, // tiny amounts: one cent
-		{"2.07", 3, cent, "1", "3", 3},
-		{"0.07", 3, cent, "0.05", "0.1", 2}, // never 0.025, which rounds to $0.03
-		{"1234567", 5, one, "250000", "1250000", 5},
+		{"345", 4, one, "200", "400", 2},
+		{"433", 5, one, "200", "500", 2}, // the top need not be a tick
+		{"860", 15, one, "200", "1000", 3},
+		{"860", 20, one, "200", "1000", 4},
+		{"12.69", 3, cent, "10", "15", 2},
+		{"0", 3, one, "1", "1", 3},            // all zeros: one unit
+		{"0.4", 3, one, "1", "1", 3},          // fractional minutes: whole ticks
+		{"0.003", 3, cent, "0.01", "0.01", 3}, // tiny amounts: one cent
+		{"0.07", 6, cent, "0.05", "0.075", 4}, // never 0.025, which rounds to $0.03
+		{"7", 1, one, "10", "10", 1},
 	} {
-		s := niceScale(dec(t, c.hi).Decimal, c.most, c.unit)
-		if s.step.String() != c.step || s.top.String() != c.top || s.n != c.intervals {
-			t.Errorf("niceScale(%s, %d) = step %s top %s n %d, want %s %s %d", c.hi, c.most, s.step, s.top, s.n, c.step, c.top, c.intervals)
+		s := newValueScale(dec(t, c.hi).Decimal, c.rows, c.unit)
+		if s.step.String() != c.step || s.top.String() != c.top || s.span != c.span {
+			t.Errorf("newValueScale(%s, %d) = step %s top %s span %d, want %s %s %d", c.hi, c.rows, s.step, s.top, s.span, c.step, c.top, c.span)
 		}
 	}
 }
 
-// Ticks always reach the largest value, stay within the requested count
-// and never repeat once rounded for display.
-func TestNiceScaleLabelsAreDistinct(t *testing.T) {
+// The plot always reaches the largest value, has one to maxTicks ticks
+// above zero, and its labels never repeat once rounded for display.
+func TestNewValueScaleLabelsAreDistinct(t *testing.T) {
 	cent := dec(t, "0.01").Decimal
 	for cents := int64(0); cents <= 5000; cents += 7 {
 		hi, _ := usage.NewDecimal(cents).Quo(usage.NewDecimal(100))
-		for most := 1; most <= 8; most++ {
-			s := niceScale(hi, most, cent)
-			if s.top.Cmp(hi) < 0 || s.n < 1 || s.n > most && hi.Sign() > 0 {
-				t.Fatalf("niceScale(%s, %d) = top %s n %d", hi, most, s.top, s.n)
+		for rows := 1; rows <= 20; rows++ {
+			s := newValueScale(hi, rows, cent)
+			if s.span < 1 || s.span > rows || rows/s.span > maxTicks || !reaches(s.step, rows, s.span, hi) {
+				t.Fatalf("newValueScale(%s, %d) = step %s span %d", hi, rows, s.step, s.span)
 			}
 			seen := map[string]bool{}
-			for k := 0; k <= s.n; k++ {
+			for k := 0; k <= rows/s.span; k++ {
 				l := i18n.USD(s.step.Mul(usage.NewDecimal(int64(k))))
 				if seen[l] {
-					t.Fatalf("niceScale(%s, %d): label %s repeats", hi, most, l)
+					t.Fatalf("newValueScale(%s, %d): label %s repeats", hi, rows, l)
 				}
 				seen[l] = true
+			}
+		}
+	}
+}
+
+// Ticks are the same number of rows apart, counted from zero on the axis
+// line, at every chart height.
+func TestPlotTicksAreEvenlySpaced(t *testing.T) {
+	for _, hi := range []string{"0", "0.07", "2.07", "12.69", "99.5", "433"} {
+		ps := days(t, 30, func(int) string { return hi })
+		for h := 3; h <= 40; h++ {
+			lines, _ := plot(chartSpec{points: ps, sel: 0, usd: true}, 90, h)
+			rows, _, _ := body(t, lines)
+			gap, last := 0, len(rows)
+			for r := len(rows) - 1; r >= 0; r-- {
+				if !strings.Contains(rows[r], "┤") {
+					continue
+				}
+				if gap == 0 {
+					gap = last - r
+				}
+				if last-r != gap {
+					t.Errorf("max %s, height %d: ticks %d and %d rows apart:\n%s", hi, h, gap, last-r, strings.Join(rows, "\n"))
+				}
+				last = r
+			}
+			if gap == 0 {
+				t.Errorf("max %s, height %d: no tick above zero", hi, h)
 			}
 		}
 	}
