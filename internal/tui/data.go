@@ -125,11 +125,17 @@ func (m *Model) repoRows() []*usage.Repository {
 	return m.repoRowsBy(m.sortByName)
 }
 
-// repoRowsBy is repoRows sorted by name when byName is set.
+// repoRowsBy is repoRows sorted by name when byName is set. The order is
+// sorted once per report and kept; callers must not change the slice.
 func (m *Model) repoRowsBy(byName bool) []*usage.Repository {
 	r := m.report()
 	if r == nil {
 		return nil
+	}
+	c := m.reportCache()
+	key := repoOrderKey{metric: m.metric, byName: byName}
+	if rows, ok := c.repos[key]; ok {
+		return rows
 	}
 	rows := make([]*usage.Repository, len(r.Repositories))
 	for i := range r.Repositories {
@@ -149,7 +155,51 @@ func (m *Model) repoRowsBy(byName bool) []*usage.Repository {
 		}
 		return compareNames(a.Name, b.Name)
 	})
+	c.repos[key] = rows
 	return rows
+}
+
+// reportCache holds what the views derive from one report and would
+// otherwise work out again for every frame and key press: the sorted
+// repository lists and the size of each day's SKU breakdown. Sorting and
+// formatting exact decimals is slow for thousands of repositories. A
+// report never changes once loaded, so the values stay valid until
+// another report is shown.
+type reportCache struct {
+	report   *usage.Report
+	repos    map[repoOrderKey][]*usage.Repository
+	dayRepos map[dayOrderKey][]usage.RepositoryTotals
+	// daySKUs is, by day index, the most SKUs any repository has that day
+	// and the width that shows the day's SKU breakdown whole.
+	daySKUs map[int]daySKUSize
+}
+
+type daySKUSize struct {
+	most, w int
+}
+
+type repoOrderKey struct {
+	metric metric
+	byName bool
+}
+
+type dayOrderKey struct {
+	metric metric
+	day    int
+}
+
+// reportCache returns the values kept for the current report, emptied
+// when the report changed.
+func (m *Model) reportCache() *reportCache {
+	if r := m.report(); m.derived.report != r || m.derived.repos == nil {
+		m.derived = reportCache{
+			report:   r,
+			repos:    map[repoOrderKey][]*usage.Repository{},
+			dayRepos: map[dayOrderKey][]usage.RepositoryTotals{},
+			daySKUs:  map[int]daySKUSize{},
+		}
+	}
+	return &m.derived
 }
 
 // compareNames orders repository names alphabetically regardless of case,
@@ -162,12 +212,18 @@ func compareNames(a, b string) int {
 }
 
 // dayRepoRows returns the selected day's repositories sorted by the active
-// metric, with unattributed usage last.
+// metric, with unattributed usage last. Like repoRowsBy, the order is kept
+// per report and callers must not change the slice.
 func (m *Model) dayRepoRows() []usage.RepositoryTotals {
 	r := m.report()
 	i := m.selectedDay()
 	if r == nil || i < 0 {
 		return nil
+	}
+	c := m.reportCache()
+	key := dayOrderKey{metric: m.metric, day: i}
+	if rows, ok := c.dayRepos[key]; ok {
+		return rows
 	}
 	rows := slices.Clone(r.Days[i].Repositories)
 	slices.SortStableFunc(rows, func(a, b usage.RepositoryTotals) int {
@@ -182,6 +238,7 @@ func (m *Model) dayRepoRows() []usage.RepositoryTotals {
 		}
 		return compareNames(a.Name, b.Name)
 	})
+	c.dayRepos[key] = rows
 	return rows
 }
 

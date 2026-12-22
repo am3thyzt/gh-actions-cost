@@ -159,15 +159,27 @@ func layoutDetail(w, h, listNeed, partNeed, partW, full, short int) detailLayout
 // of the day's SKUs, not on the selected repository, so the panels stay
 // put while it moves.
 func (m *Model) dayLayout(w, h int) detailLayout {
-	i := m.selectedDay()
+	size := m.daySKUSize(m.selectedDay())
+	return layoutDetail(w, h, m.detailLen(), size.most, size.w, dayCompareFull, dayCompareShort)
+}
+
+// daySKUSize is the most SKUs any repository has on day index i and the
+// width that shows every SKU of the day whole. A busy day has thousands
+// of SKU rows, so it is worked out once per report and day.
+func (m *Model) daySKUSize(i int) daySKUSize {
+	c := m.reportCache()
+	if s, ok := c.daySKUs[i]; ok {
+		return s
+	}
 	groups := m.dayGroups(i)
 	rows := make([]*usage.Group, len(groups))
 	for j := range groups {
 		rows[j] = &groups[j]
 	}
 	names, qtys, amounts := m.skuCells(rows)
-	partW := amountTableW(names, qtys, amounts)
-	return layoutDetail(w, h, m.detailLen(), m.busiestRepoSKUs(i), partW, dayCompareFull, dayCompareShort)
+	s := daySKUSize{most: m.busiestRepoSKUs(i), w: amountTableW(names, qtys, amounts)}
+	c.daySKUs[i] = s
+	return s
 }
 
 // skuCells returns the SKU, quantity with its unit, gross cost, discounts

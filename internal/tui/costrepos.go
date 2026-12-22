@@ -32,6 +32,30 @@ type costContribCache struct {
 	report *usage.Report
 	rows   map[string][]costContrib
 	most   int // the most repositories of any row
+	// tables holds the formatted cells and column widths of a row's
+	// repositories for a box width, so a frame formats and measures only
+	// the rows it shows. A row can have thousands of repositories.
+	tables map[costTableKey]*costTable
+}
+
+// maxCostTables bounds the formatted tables kept for a report: a few rows
+// at a few widths. Resizing through many widths starts over.
+const maxCostTables = 32
+
+type costTableKey struct {
+	row string
+	w   int
+}
+
+// costTable is the formatted repositories of a breakdown row for a box
+// width. names, qtys and amounts start with their header.
+type costTable struct {
+	names, qtys []string
+	amounts     [3][]string
+	itemW, qtyW int
+	amtW        [3]int
+	shares      bool
+	shareW      int
 }
 
 // costKey identifies a breakdown row: a category, or a SKU with its unit.
@@ -65,7 +89,7 @@ func (m *Model) costContribTable() *costContribCache {
 	if m.costCache.report == r && m.costCache.rows != nil {
 		return &m.costCache
 	}
-	c := costContribCache{report: r, rows: map[string][]costContrib{}}
+	c := costContribCache{report: r, rows: map[string][]costContrib{}, tables: map[costTableKey]*costTable{}}
 	if r != nil {
 		index := map[string]map[string]int{}
 		add := func(key string, g *usage.Group, qty usage.Measure, hasQty bool) {
@@ -172,39 +196,9 @@ func (m *Model) costReposTable(w, h int, l *list, focused bool) []string {
 		return nil
 	}
 	rows := m.costContribs(cr)
-	names := []string{m.cat.T("column.repository")}
-	qtys := []string{m.cat.T("column.quantity")}
-	amounts := [3][]string{{m.cat.T("column.gross")}, {m.cat.T("column.discounts")}, {m.cat.T("tui.column.net")}}
-	for i := range rows {
-		c := &rows[i]
-		names = append(names, m.repoName(c.name))
-		var q string
-		switch {
-		case !c.hasQty:
-		case cr.sku != nil:
-			q = m.quantity(c.quantity, cr.sku.Unit)
-		default:
-			q = m.minutesUnit(c.quantity)
-		}
-		qtys = append(qtys, q)
-		for j, v := range []usage.Measure{c.Gross, c.Discount, c.Net} {
-			amounts[j] = append(amounts[j], m.usd(v))
-		}
-	}
-	// The share of the row's gross cost needs a defined total, and gives
-	// way when names would be cut short.
-	shareW := max(colShare, width(m.cat.T("tui.column.gross_share")))
-	shares := share(cr.totals.Gross, cr.totals.Gross) != ""
-	itemW, qtyW, amtW := amountColumns(w-4-shareW-1, names, qtys, amounts)
-	if !shares || itemW < min(nameWidth(names, 1, 1<<20), itemVisible) {
-		shares = false
-		itemW, qtyW, amtW = amountColumns(w-4, names, qtys, amounts)
-	}
-	// A category whose SKUs may use different units has no quantities; its
-	// names take that column.
-	if !slices.ContainsFunc(qtys[1:], func(q string) bool { return q != "" }) {
-		itemW, qtyW = max(itemW, min(itemW+qtyW+1, nameWidth(names, 1, 1<<20))), 0
-	}
+	t := m.costTable(cr, w)
+	names, qtys, amounts := t.names, t.qtys, t.amounts
+	itemW, qtyW, amtW, shares, shareW := t.itemW, t.qtyW, t.amtW, t.shares, t.shareW
 	cells := func(i int) string {
 		s := padRight(names[i], itemW)
 		if i > 0 && rows[i-1].unattributed() {
@@ -237,6 +231,59 @@ func (m *Model) costReposTable(w, h int, l *list, focused bool) []string {
 	}
 	title := m.cat.T("tui.costs.repos_title", "item", m.costRowLabel(cr), "month", m.cat.Month(m.period))
 	return panelBox(title, padLines(lines, boxLines(h)), w, focused, m.rangeLabel(off, page, len(rows)))
+}
+
+// costTable formats the repositories of breakdown row cr and fits their
+// columns in a box w columns wide. Widths come from every row, so they
+// stay put while the box scrolls; the result is kept for the report.
+func (m *Model) costTable(cr costRow, w int) *costTable {
+	cache := m.costContribTable()
+	key := costTableKey{row: costKey(cr), w: w}
+	if t, ok := cache.tables[key]; ok {
+		return t
+	}
+	rows := cache.rows[key.row]
+	t := &costTable{
+		names:   []string{m.cat.T("column.repository")},
+		qtys:    []string{m.cat.T("column.quantity")},
+		amounts: [3][]string{{m.cat.T("column.gross")}, {m.cat.T("column.discounts")}, {m.cat.T("tui.column.net")}},
+	}
+	for i := range rows {
+		c := &rows[i]
+		t.names = append(t.names, m.repoName(c.name))
+		var q string
+		switch {
+		case !c.hasQty:
+		case cr.sku != nil:
+			q = m.quantity(c.quantity, cr.sku.Unit)
+		default:
+			q = m.minutesUnit(c.quantity)
+		}
+		t.qtys = append(t.qtys, q)
+		for j, v := range []usage.Measure{c.Gross, c.Discount, c.Net} {
+			t.amounts[j] = append(t.amounts[j], m.usd(v))
+		}
+	}
+	// The share of the row's gross cost needs a defined total, and gives
+	// way when names would be cut short.
+	t.shareW = max(colShare, width(m.cat.T("tui.column.gross_share")))
+	t.shares = share(cr.totals.Gross, cr.totals.Gross) != ""
+	t.itemW, t.qtyW, t.amtW = amountColumns(w-4-t.shareW-1, t.names, t.qtys, t.amounts)
+	if !t.shares || t.itemW < min(nameWidth(t.names, 1, 1<<20), itemVisible) {
+		t.shares = false
+		t.itemW, t.qtyW, t.amtW = amountColumns(w-4, t.names, t.qtys, t.amounts)
+	}
+	// A category whose SKUs may use different units has no quantities; its
+	// names take that column.
+	if !slices.ContainsFunc(t.qtys[1:], func(q string) bool { return q != "" }) {
+		t.itemW, t.qtyW = max(t.itemW, min(t.itemW+t.qtyW+1, nameWidth(t.names, 1, 1<<20))), 0
+	}
+	if len(cache.tables) >= maxCostTables {
+		// A run of resizes leaves widths that are not shown any more.
+		clear(cache.tables)
+	}
+	cache.tables[key] = t
+	return t
 }
 
 // costDetailBody shows the repositories of the selected breakdown row at
