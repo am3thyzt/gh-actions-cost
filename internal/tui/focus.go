@@ -13,14 +13,23 @@ const (
 	panelDays
 	// panelRepos is the Repositories list.
 	panelRepos
-	// panelDayRepos lists the repositories of the selected day. It only
-	// scrolls, since its rows open nothing.
+	// panelDayRepos lists the repositories of an open day detail. Its
+	// selection opens nothing.
 	panelDayRepos
 	// panelRepoDays is a repository's chart and list of days, one focus
 	// stop like panelDays.
 	panelRepoDays
 	// panelCostItems is the Costs breakdown. It only scrolls.
 	panelCostItems
+	// panelOverviewChart is the Overview chart. It selects a day in date
+	// order and shares the selection with Daily.
+	panelOverviewChart
+	// panelOverviewDayRepos lists the repositories of the day selected on
+	// Overview. A row opens the day's details.
+	panelOverviewDayRepos
+	// panelOverviewTop is the Overview ranking. A row opens the
+	// repository's daily trend.
+	panelOverviewTop
 )
 
 // screenID identifies a view that remembers its own focus: a tab or a
@@ -63,12 +72,14 @@ func (m *Model) focusTargets() []panel {
 	}
 	var p panel
 	switch m.activeScreen() {
+	case screenOverview:
+		return m.overviewTargets()
 	case screenDaily:
 		if m.dayLen() > 0 {
 			p = panelDays
 		}
 	case screenDayDetail:
-		if m.detailLen() > m.detailPageRows() {
+		if m.detailLen() > 0 {
 			p = panelDayRepos
 		}
 	case screenRepos:
@@ -88,6 +99,23 @@ func (m *Model) focusTargets() []panel {
 		return nil
 	}
 	return []panel{p}
+}
+
+// overviewTargets returns the Overview panels that are shown and have
+// rows: the chart, the day's repositories, then the ranking.
+func (m *Model) overviewTargets() []panel {
+	l := m.overviewLayout(m.width, m.bodyHeight())
+	var ps []panel
+	if l.chartH > 0 && lastStartedDay(m.report()) >= 0 {
+		ps = append(ps, panelOverviewChart)
+	}
+	if l.dayLines > 0 && l.dayRows > 0 && len(m.dayRepoRows()) > 0 {
+		ps = append(ps, panelOverviewDayRepos)
+	}
+	if l.topRows > 0 && len(m.topRepoRows()) > 0 {
+		ps = append(ps, panelOverviewTop)
+	}
+	return ps
 }
 
 // focused returns the panel that receives movement keys, or panelNone.
@@ -136,7 +164,7 @@ func nextFocus(targets []panel, cur panel, delta int) panel {
 
 // scrolls reports whether p moves its content rather than a selection.
 func (p panel) scrolls() bool {
-	return p == panelDayRepos || p == panelCostItems
+	return p == panelCostItems
 }
 
 // moveFocused moves the selection of the focused panel by delta rows, or
@@ -148,10 +176,14 @@ func (m *Model) moveFocused(delta int) {
 		m.days.move(delta, m.dayLen(), h)
 	case panelRepos:
 		m.repos.move(delta, len(m.repoRows()), h)
-	case panelRepoDays:
+	case panelRepoDays, panelDayRepos:
 		m.detailRows.move(delta, m.detailLen(), h)
-	case panelDayRepos:
-		m.detailRows.scroll(delta, m.detailLen(), h)
+	case panelOverviewChart:
+		m.moveDay(delta)
+	case panelOverviewDayRepos:
+		m.dayRepos.move(delta, len(m.dayRepoRows()), h)
+	case panelOverviewTop:
+		m.topRepos.move(delta, len(m.topRepoRows()), h)
 	case panelCostItems:
 		m.skus.scroll(delta, m.skuLen(), h)
 	}
@@ -168,8 +200,14 @@ func (m *Model) canOpen() bool {
 	case panelDays:
 		d := m.selectedDay()
 		return d >= 0 && r.Days[d].Known() // a future day has nothing to break down
+	case panelOverviewChart:
+		return m.overviewDay() >= 0
 	case panelRepos:
 		return len(m.repoRows()) > 0
+	case panelOverviewDayRepos:
+		return len(m.dayRepoRows()) > 0
+	case panelOverviewTop:
+		return len(m.topRepoRows()) > 0
 	}
 	return false
 }

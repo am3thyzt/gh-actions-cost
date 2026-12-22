@@ -38,6 +38,16 @@ func (m *Model) pageRows() int {
 		return m.repoPageRows()
 	case m.tab == tabCosts:
 		return m.costPageRows()
+	case m.tab == tabOverview:
+		l := m.overviewLayout(m.width, m.bodyHeight())
+		switch m.focused() {
+		case panelOverviewChart:
+			return dayWeekPage
+		case panelOverviewDayRepos:
+			return max(1, l.dayRows)
+		case panelOverviewTop:
+			return max(1, l.topRows)
+		}
 	}
 	return 1
 }
@@ -64,7 +74,7 @@ func (m *Model) dailyRows() int {
 func (m *Model) detailPageRows() int {
 	h := m.bodyHeight()
 	if m.detail == detailDay {
-		return listRows(h, 1)
+		return listRows(h, dayCompact)
 	}
 	return listRows(m.repoTrendPair(m.width, h).listH, 0)
 }
@@ -143,61 +153,6 @@ func (m *Model) chartAndList(p pair, title, name string, ps []point, sel int, li
 }
 
 // --- Overview ---
-
-func (m *Model) overviewBody(w, h int) []string {
-	r := m.report()
-	repos := len(m.repoRowsBy(false))
-	if w >= wideWidth {
-		// The summary and the ranking side by side, the chart below them.
-		lw := w / 2
-		summary := m.summaryLines(r, lw, summaryMax(h))
-		n := len(summary)
-		if t := min(repos, maxTopRepos); t > n && h-t-2 >= 2*chartComfort {
-			n = t // tall terminals show more of the ranking
-		}
-		top := m.topRepoLines(n, w-lw-4)
-		for len(summary) < n {
-			summary = append(summary, "")
-		}
-		for len(top) < n {
-			top = append(top, "")
-		}
-		out := beside(box(m.cat.T("overview.this_month"), summary, lw), box(m.topTitle(), top, w-lw), lw)
-		if rest := h - len(out); rest >= chartBoxMin {
-			out = append(out, m.chart(m.metricLabel(), "", m.dayPoints(), m.selectedDay(), w, rest, false)...)
-		}
-		return out
-	}
-	// One column: the summary, the chart, then the ranking. The chart gets
-	// the rows the ranking does not need.
-	out := box(m.cat.T("overview.this_month"), m.summaryLines(r, w, summaryMax(h)), w)
-	rest := h - len(out)
-	if rest < chartBoxMin {
-		return out
-	}
-	topH := 0
-	if rest >= chartBoxMin+3 {
-		need := max(1, min(repos, maxTopRepos)) + 2
-		topH = min(need, rest-max(chartBoxMin, rest/2))
-		if topH < 3 {
-			topH = 0
-		}
-	}
-	out = append(out, m.chart(m.metricLabel(), "", m.dayPoints(), m.selectedDay(), w, rest-topH, false)...)
-	if topH > 0 {
-		out = append(out, box(m.topTitle(), m.topRepoLines(topH-2, w-4), w)...)
-	}
-	return out
-}
-
-// summaryMax returns how many summary lines to show in a body of h rows,
-// leaving room for at least a one-row chart where possible.
-func summaryMax(h int) int {
-	if n := h - 2 - chartBoxMin; n >= 2 {
-		return n
-	}
-	return max(2, h-2)
-}
 
 func (m *Model) topTitle() string {
 	return m.cat.T("overview.top_repos", "metric", m.metricName())
@@ -302,29 +257,6 @@ func (m *Model) budgetLines(r *usage.Report, target *usage.Decimal, w int, withB
 	return []string{s, bar(clamp(w-2, 1, 20))}
 }
 
-// topRepoLines lists up to n repositories by the active metric with their
-// share.
-func (m *Model) topRepoLines(n, w int) []string {
-	rows := m.repoRowsBy(false) // Overview always ranks by the metric
-	if len(rows) == 0 {
-		return []string{faint(m.cat.T("repos.none"))}
-	}
-	rows = rows[:min(n, len(rows))]
-	total := m.value(m.report().Summary.Totals)
-	names := make([]string, len(rows))
-	for i, r := range rows {
-		names[i] = m.repoName(r.Name)
-	}
-	nameW := nameWidth(names, 8, max(8, w-colNum-colShare-2))
-	var out []string
-	for _, r := range rows {
-		out = append(out, padRight(m.repoName(r.Name), nameW)+" "+
-			padLeft(m.metricValue(m.value(r.Totals)), colNum)+" "+
-			padLeft(share(m.value(r.Totals), total), colShare-1))
-	}
-	return out
-}
-
 // dayPoints returns the report's daily series in the active metric.
 func (m *Model) dayPoints() []point {
 	r := m.report()
@@ -415,25 +347,34 @@ func (m *Model) dayDetailBody(w, h int) []string {
 	if showShare {
 		header += " " + padLeft(m.cat.T("column.share"), colShare)
 	}
-	lines := []string{
-		m.cat.T("detail.day_total", "minutes", m.minutes(d.Minutes), "net", m.usd(d.Net)) + incompleteMark(d.Totals),
-		faint(header),
-	}
+	// The day's values come first, as in the Overview day summary, so a
+	// terminal too small for that summary still reaches them here.
+	lines := append(padLines(m.daySummaryLines(m.selectedDay(), dayCompact, w-4), dayCompact), faint(header))
 	if len(rows) == 0 {
 		lines = append(lines, faint(" "+m.cat.T("day.empty")))
 	}
-	// The rows open nothing, so the list scrolls without a selection.
-	page := listRows(h, 1)
+	// The selected row opens nothing; it keeps the repository chosen on
+	// Overview in view.
+	page := listRows(h, dayCompact)
+	focused := m.focused() == panelDayRepos
 	for i := m.detailRows.offset; i < min(len(rows), m.detailRows.offset+page); i++ {
 		rt := rows[i]
-		cells := padRight(m.repoName(rt.Name), nameW) + " " + padLeft(m.minutes(rt.Minutes), colNum) + " " + padLeft(m.usd(rt.Net), colNum)
+		name := padRight(m.repoName(rt.Name), nameW)
+		if rt.Unattributed() {
+			name = faint(name)
+		}
+		cells := name + " " + padLeft(m.minutes(rt.Minutes), colNum) + " " + padLeft(m.usd(rt.Net), colNum)
 		if showShare {
 			cells += " " + padLeft(share(m.value(rt.Totals), total), colShare)
 		}
-		lines = append(lines, row(rowPlain, false, cells))
+		mark := rowPlain
+		if i == m.detailRows.cursor {
+			mark = rowSelected
+		}
+		lines = append(lines, row(mark, focused, cells))
 	}
 	title := m.cat.T("detail.day_title", "date", m.cat.Date(d.Date), "metric", m.metricName())
-	return panelBox(title, lines, w, m.focused() == panelDayRepos, m.rangeLabel(m.detailRows.offset, page, len(rows)))
+	return panelBox(title, lines, w, focused, m.rangeLabel(m.detailRows.offset, page, len(rows)))
 }
 
 // --- Repositories ---
