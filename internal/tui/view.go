@@ -191,8 +191,8 @@ func (m *Model) keysLine(w int) string {
 		if !detail {
 			add("[ ]", "key.month", keyOther)
 		}
-		if detail || m.tab != tabCosts {
-			add("m", "key.metric", keyOther) // Costs charts gross and net cost
+		if m.tab != tabCosts || m.detail == detailDay {
+			add("m", "key.metric", keyOther) // Costs shows gross and net cost
 		}
 		if m.detail == detailRepo || (!detail && m.tab != tabRepos) {
 			add("g", "key.cumulative", keyOther) // only views with a chart

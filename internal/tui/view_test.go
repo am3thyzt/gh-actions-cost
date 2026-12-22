@@ -139,11 +139,19 @@ func TestCostsSeparateCategoriesAndSKUs(t *testing.T) {
 	for _, want := range []string{
 		"Gross cost             $6.00", "Discounts              $0.72", "Net cost               $5.28",
 		"Runners", "860 min", "Storage", "actions_linux", "845 min", "actions_storage", "12.5 GBh",
-		"b: open GitHub Billing",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("Costs lacks %q:\n%s", want, s)
 		}
+	}
+	// The billing shortcut is on the key line, and in the breakdown when
+	// every row and the hint fit.
+	if !strings.Contains(s, "b billing") {
+		t.Errorf("Costs lacks the billing key:\n%s", s)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 48})
+	if s := screen(m); !strings.Contains(s, "b: open GitHub Billing") {
+		t.Errorf("Costs at 160x48 lacks the billing hint:\n%s", s)
 	}
 }
 

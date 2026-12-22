@@ -90,8 +90,11 @@ func TestFocusTargetsPerView(t *testing.T) {
 		{"Repositories", 80, 24, []string{"3"}, []panel{panelRepos}},
 		{"repository detail", 80, 24, []string{"3", "enter"}, []panel{panelRepoDays}},
 		{"clipped Costs", 60, 15, []string{"4"}, []panel{panelCostItems}},
-		{"Costs chart and clipped breakdown", 80, 24, []string{"4"}, []panel{panelCostsChart, panelCostItems}},
-		{"Costs that fit", 220, 70, []string{"4"}, []panel{panelCostsChart}},
+		{"Costs with clipped repositories", 120, 32, []string{"4"}, []panel{panelCostsChart, panelCostItems, panelCostRepos}},
+		{"Costs leaving repositories to Enter", 80, 24, []string{"4"}, []panel{panelCostsChart, panelCostItems}},
+		{"Costs that fit", 220, 70, []string{"4"}, []panel{panelCostsChart, panelCostItems}},
+		{"cost detail that fits", 220, 70, []string{"4", "tab", "enter"}, nil},
+		{"clipped cost detail", 60, 12, []string{"4", "enter"}, []panel{panelCostDetail}},
 		{"day detail from Costs", 220, 70, []string{"4", "enter"}, []panel{panelDayRepos}},
 		{"help", 80, 24, []string{"2", "?"}, nil},
 	}
@@ -194,23 +197,25 @@ func TestMovementKeysInTheFocusedList(t *testing.T) {
 	}
 }
 
-// The Costs breakdown opens nothing, so it scrolls without a cursor and
-// shows the visible range when clipped.
+// The repositories of a Costs breakdown row open nothing, so they scroll
+// without a cursor and show the visible range when clipped.
 func TestScrollingPanelsHaveNoCursor(t *testing.T) {
 	for _, lang := range i18n.Langs() {
-		m, _ := newTestModel(t, lang, 60, 15)
-		press(m, "4")
-		page, n := m.costPageRows(), m.skuLen()
-		if m.focused() != panelCostItems || n <= page {
+		m, _ := newTestModel(t, lang, 120, 32)
+		press(m, "4", "tab", "tab")
+		page, n := m.costReposPageRows(), len(m.selectedCostContribs())
+		if m.focused() != panelCostRepos || n <= page {
 			t.Fatalf("%s: focus = %v, %d rows in %d", lang, m.focused(), n, page)
 		}
+		title := m.cat.T("tui.costs.repos_title", "item", m.cat.T("category.runner"), "month", m.cat.Month(june))
 		check := func(key string, offset int) {
 			t.Helper()
 			s := screen(m)
-			if m.skus.offset != offset {
-				t.Errorf("%s %s: offset = %d, want %d", lang, key, m.skus.offset, offset)
+			box := strings.Join(chartLines(t, s, title), "\n")
+			if m.costRepos.offset != offset {
+				t.Errorf("%s %s: offset = %d, want %d", lang, key, m.costRepos.offset, offset)
 			}
-			if strings.ContainsAny(s, "›•") {
+			if strings.ContainsAny(box, "›•") {
 				t.Errorf("%s %s: a scrolling list shows a cursor:\n%s", lang, key, s)
 			}
 			if want := m.rangeLabel(offset, page, n); !strings.Contains(s, want) {
@@ -323,7 +328,7 @@ func TestFocusAcrossResize(t *testing.T) {
 	if m.focused() != panelCostsChart || m.skus.offset != 0 {
 		t.Errorf("everything fits: focus = %v, offset = %d", m.focused(), m.skus.offset)
 	}
-	if k := stripStyles(m.keysLine(m.width)); strings.Contains(k, "scroll") || strings.Contains(k, "Tab") {
+	if k := stripStyles(m.keysLine(m.width)); strings.Contains(k, "scroll") {
 		t.Errorf("nothing to scroll, yet the key line offers it: %q", k)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 15})
@@ -399,7 +404,8 @@ func TestKeysLineShowsRelevantActions(t *testing.T) {
 		{"Repositories", []string{"3"}, []string{"↑↓ select", "Enter"}, []string{"g "}},
 		{"repository detail", []string{"3", "enter"}, []string{"↑↓ select", "Esc", "g "}, []string{"Enter", "←→"}},
 		{"day detail", []string{"2", "enter"}, []string{"Esc", "m ", "↑↓ select"}, []string{"Enter", "g "}},
-		{"Costs", []string{"4"}, []string{"b billing", "↑↓ select", "Enter", "g "}, []string{"s sort", "m ", "Tab"}},
+		{"Costs", []string{"4"}, []string{"b billing", "↑↓ select", "Enter", "g ", "Tab"}, []string{"s sort", "m ", "Esc"}},
+		{"cost detail", []string{"4", "tab", "enter"}, []string{"Esc"}, []string{"←→", "Enter", "m ", "g ", "↑↓"}},
 		{"day detail from Costs", []string{"4", "enter"}, []string{"Esc", "m "}, []string{"←→", "b billing"}},
 	}
 	for _, c := range cases {
@@ -421,10 +427,10 @@ func TestKeysLineShowsRelevantActions(t *testing.T) {
 
 // Enter opens details only where a row shows ›.
 func TestEnterOnlyWhereMarked(t *testing.T) {
-	m, _ := newTestModel(t, "en", 80, 24)
-	press(m, "4", "tab", "enter")
-	if m.focused() != panelCostItems || m.detail != detailNone {
-		t.Error("Enter on the Costs breakdown opened a detail")
+	m, _ := newTestModel(t, "en", 120, 32)
+	press(m, "4", "tab", "tab", "enter")
+	if m.focused() != panelCostRepos || m.detail != detailNone {
+		t.Error("Enter on a breakdown row's repositories opened a detail")
 	}
 	press(m, "2", "end")
 	if s := screen(m); strings.Contains(s, "›") || !strings.Contains(s, "•Tue, Jun 30") {

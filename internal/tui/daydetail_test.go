@@ -503,7 +503,7 @@ func TestCostsKeepSKUNamesApart(t *testing.T) {
 			}
 			seen := map[string]bool{}
 			for range m.skuLen() {
-				for _, l := range strings.Split(screen(m), "\n") {
+				for _, l := range strings.Split(strings.ReplaceAll(screen(m), "›", " "), "\n") {
 					if i := strings.Index(l, "    action"); i >= 0 {
 						seen[strings.Fields(l[i:])[0]] = true
 					}

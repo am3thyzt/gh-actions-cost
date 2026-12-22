@@ -32,8 +32,12 @@ const costsColumnsMin = costsAmountW + 3 + 30
 const costsAmountW = labelW + colNum + 2
 
 // costsChartMin is the smallest Costs chart box: a border, a row of bars,
-// the axis line, the dates and the legend.
-const costsChartMin = 6
+// the axis line, the dates and the legend. costsChartReadable has three
+// rows of bars, enough to tell the gross shade from net bars.
+const (
+	costsChartMin      = 6
+	costsChartReadable = 8
+)
 
 // discountRate formats the discounts of t as a share of its gross cost, or
 // returns false when the rate is undefined: gross cost zero or either
@@ -169,54 +173,45 @@ func (m *Model) costsTotalsLine(w int) string {
 	return net
 }
 
-// costsLayout places the Costs panels in w×h: the summary, the chart and
-// the breakdown. Narrow terminals stack them; wide ones put the summary
-// above the breakdown in a left column and the chart beside them, at the
-// full height. Heights are total box heights including borders.
+// costsLayout places the Costs panels in w×h: the summary, the chart, the
+// breakdown and the selected row's repositories. Narrow terminals stack
+// them; wide ones put the summary, the breakdown and the repositories in a
+// left column and the chart beside them, at the full height. Heights are
+// total box heights including borders.
 type costsLayout struct {
 	wide    bool
-	leftW   int      // width of the summary and the breakdown
+	leftW   int      // width of the left column of a wide layout
 	level   int      // detail level of the summary
 	summary []string // summary lines
 	chartW  int
 	chartH  int  // 0 to leave the chart out
 	tableH  int  // 0 to leave the breakdown out
 	hint    bool // the breakdown ends with the billing hint
+	reposH  int  // 0 to leave the repositories out
 }
 
 // costsTableMin is the smallest breakdown box: a border, a header and a
-// row. Below costsHintMin the billing hint is left to the key line.
-const (
-	costsTableMin = 4
-	costsHintMin  = 7
-)
+// row.
+const costsTableMin = 4
 
 // height is the height of the panels; beside each other, the taller
 // column's.
 func (l costsLayout) height() int {
-	left := len(l.summary) + 2 + l.tableH
+	left := len(l.summary) + 2 + l.tableH + l.reposH
 	if l.wide {
 		return max(left, l.chartH)
 	}
 	return left + l.chartH
 }
 
-// costTableH is the height of a breakdown box with n rows, with the
-// billing hint when the box is tall enough for it.
-func (m *Model) costTableH(n int) int {
-	h := n + 3
-	if m.cfg.OpenBilling != nil && h+1 >= costsHintMin {
-		h++
-	}
-	return h
-}
-
 // costsLayout lays out Costs in w×h. Starting from the one-line totals and
 // a row of the breakdown, it grows the panels in order of use while they
-// fit: the budget, a few rows, a small chart, the amounts in full, more
-// rows, the notes, a readable chart and every row. The chart takes the
-// rows left. The breakdown and its first row stay on screen down to the
-// 60×12 minimum, and sizes do not depend on the selection.
+// fit: three rows, a small chart, three rows of bars, the amounts in
+// full, six rows, the notes, a row of the selected row's repositories, a
+// chart of five rows of bars, four repositories, every row, every
+// repository and the billing hint. The chart takes the rows left; beside
+// the chart, the repositories and then the breakdown do. The breakdown and its first row stay on screen down to
+// the 60×12 minimum, and sizes do not depend on the selection.
 func (m *Model) costsLayout(w, h int) costsLayout {
 	l := costsLayout{wide: w >= costsBesideWidth, level: costsTotals, leftW: w, chartW: w}
 	if m.report() == nil {
@@ -230,7 +225,7 @@ func (m *Model) costsLayout(w, h int) costsLayout {
 	if h-l.height() >= costsTableMin {
 		l.tableH = costsTableMin
 	}
-	need := m.costTableH(m.skuLen())
+	need := m.skuLen() + 3
 	grow := func(f func(c *costsLayout)) {
 		c := l
 		f(&c)
@@ -247,30 +242,61 @@ func (m *Model) costsLayout(w, h int) costsLayout {
 	table := func(rows int) func(*costsLayout) {
 		return func(c *costsLayout) {
 			if c.tableH > 0 {
-				c.tableH = max(c.tableH, min(need, m.costTableH(rows)))
+				c.tableH = max(c.tableH, min(need, rows+3))
 			}
 		}
 	}
 	chart := func(n int) func(*costsLayout) {
 		return func(c *costsLayout) { c.chartH = max(c.chartH, n) }
 	}
+	reposNeed := max(1, m.mostCostContribs()) + 3
+	repos := func(rows int) func(*costsLayout) {
+		return func(c *costsLayout) {
+			if c.tableH > 0 {
+				c.reposH = max(c.reposH, min(reposNeed, rows+3))
+			}
+		}
+	}
 	grow(level(costsCompact))
 	grow(table(3))
 	grow(chart(costsChartMin))
+	grow(chart(costsChartReadable))
 	grow(level(costsMinimal))
 	grow(level(costsNoNotes))
 	grow(table(6))
 	grow(level(costsFull))
+	// The repositories come after a readable chart; until then Enter on a
+	// row lists them.
+	grow(repos(1))
 	grow(chart(chartComfort))
+	grow(repos(4))
 	grow(table(need))
-	if l.chartH > 0 {
+	grow(repos(reposNeed))
+	// The billing hint ends a breakdown that shows every row; otherwise
+	// the key line has b.
+	grow(func(c *costsLayout) {
+		if m.cfg.OpenBilling != nil && c.tableH == need {
+			c.tableH, c.hint = need+1, true
+		}
+	})
+	switch {
+	case l.wide && l.chartH > 0:
+		// The chart takes the full height. Rows left in the left column go
+		// to the repositories, then to the breakdown.
+		l.chartH = h
+		left := h - (len(l.summary) + 2 + l.tableH + l.reposH)
+		if l.reposH > 0 {
+			add := max(0, min(left, reposNeed-l.reposH))
+			l.reposH, left = l.reposH+add, left-add
+		}
+		l.tableH += max(0, min(left, need-l.tableH))
+	case l.chartH > 0:
 		// Every row left goes to the chart.
 		l.chartH += h - l.height()
-		if l.wide {
-			l.chartH = h
-		}
+	case l.tableH > 0:
+		// Without a chart, to the breakdown rows that do not fit.
+		l.tableH += max(0, min(h-l.height(), need-l.tableH))
 	}
-	l.hint = m.cfg.OpenBilling != nil && l.tableH >= costsHintMin
 	return l
 }
 
@@ -283,8 +309,11 @@ func (l costsLayout) hintLines() int {
 }
 
 func (m *Model) costsBody(w, h int) []string {
-	if m.detail == detailDay {
+	switch m.detail {
+	case detailDay:
 		return m.dayDetailBody(w, h)
+	case detailCost:
+		return m.costDetailBody(w, h)
 	}
 	l := m.costsLayout(w, h)
 	f := m.focused()
@@ -293,6 +322,9 @@ func (m *Model) costsBody(w, h int) []string {
 		page := listRows(l.tableH, l.hintLines())
 		left = append(left, panelBox(m.cat.T("tui.costs.breakdown", "month", m.cat.Month(m.period)), m.costsTable(l), l.leftW,
 			f == panelCostItems, m.rangeLabel(m.skus.offset, page, m.skuLen()))...)
+	}
+	if l.reposH > 0 {
+		left = append(left, m.costReposTable(l.leftW, l.reposH, &m.costRepos, f == panelCostRepos)...)
 	}
 	if l.chartH == 0 {
 		return left
@@ -367,7 +399,8 @@ func (m *Model) costsChart(w, h int, focused bool) []string {
 }
 
 // costsTable lists categories, then SKUs, in the breakdown box of l. The
-// rows open nothing, so the table scrolls without a selection.
+// selected row chooses the repositories shown below, and Enter lists them
+// at the full height.
 func (m *Model) costsTable(l costsLayout) []string {
 	rows := m.costRows()
 	names := []string{m.cat.T("column.item")}
@@ -387,6 +420,7 @@ func (m *Model) costsTable(l costsLayout) []string {
 	}
 	table := []string{faint(header)}
 	page := listRows(l.tableH, l.hintLines())
+	focused := m.focused() == panelCostItems
 	for i := m.skus.offset; i < min(len(rows), m.skus.offset+page); i++ {
 		cr := rows[i]
 		name := padMiddle(names[i+1], itemW)
@@ -397,7 +431,11 @@ func (m *Model) costsTable(l costsLayout) []string {
 		for j := range amtW {
 			cells += " " + padLeft(amounts[j][i+1], amtW[j])
 		}
-		table = append(table, row(rowPlain, false, cells+incompleteMark(cr.totals)))
+		mark := rowPlain
+		if i == m.skus.cursor {
+			mark = rowOpens
+		}
+		table = append(table, row(mark, focused, cells+incompleteMark(cr.totals)))
 	}
 	if l.hint {
 		table = append(table, faint(m.cat.T("costs.billing_hint")))
@@ -433,4 +471,10 @@ func (m *Model) skuName(name string) string {
 		return s
 	}
 	return m.cat.T("tui.costs.unnamed_sku")
+}
+
+// costReposPageRows is the number of visible rows of the selected row's
+// repositories on Costs.
+func (m *Model) costReposPageRows() int {
+	return listRows(m.costsLayout(m.width, m.bodyHeight()).reposH, 0)
 }
