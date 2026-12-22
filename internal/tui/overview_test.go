@@ -99,7 +99,7 @@ func TestOverviewDayValuesFollowTheSelection(t *testing.T) {
 			m.dayLabel(jun9),
 			cat.T("overview.to_date", "value", "770"),
 			cat.T("overview.to_date", "value", "$4.74"),
-			cat.T("detail.day_title", "date", cat.Date(jun9), "metric", cat.T("metric.minutes")),
+			cat.T("detail.day_title", "date", cat.Date(jun9), "metric", cat.T("tui.metric.minutes")),
 			"$1.20", "100%",
 			"+200 " + cat.T("unit.minutes"), // from an empty Jun 8, so no percentage
 		} {
@@ -275,7 +275,7 @@ func TestOverviewKeepsSelections(t *testing.T) {
 	if top() != "octo-test/paid-minutes" || selectedDate(m) != 10 || m.focused() != panelOverviewTop {
 		t.Errorf("after g and r: %q, Jun %d, focus = %v", top(), selectedDate(m), m.focused())
 	}
-	if s := screen(m); !strings.Contains(s, m.cat.T("chart.cumulative", "metric", m.cat.T("metric.net"))) || !strings.Contains(s, "▲") {
+	if s := screen(m); !strings.Contains(s, m.cat.T("chart.cumulative", "metric", m.cat.T("tui.metric.net"))) || !strings.Contains(s, "▲") {
 		t.Errorf("cumulative chart lacks the marker:\n%s", s)
 	}
 	for _, size := range [][2]int{{60, 15}, {220, 70}, {120, 36}} {

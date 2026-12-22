@@ -160,6 +160,61 @@ func truncate(s string, w int) string {
 	return b.String()
 }
 
+// truncateMiddle shortens plain text s to at most w columns by replacing
+// its middle with an ellipsis. Keeping both ends tells apart names that
+// differ only at the end, such as actions_linux and actions_linux_4_core.
+// Leading spaces, an indent, are kept whole.
+func truncateMiddle(s string, w int) string {
+	if width(s) <= w {
+		return s
+	}
+	body := strings.TrimLeft(s, " ")
+	indent := s[:len(s)-len(body)]
+	room := w - len(indent)
+	if room < 3 {
+		return truncate(s, w)
+	}
+	tailW := (room - 1) / 2
+	head := truncateExact(body, room-1-tailW)
+	if width(head) > room-1-tailW {
+		head = "" // a wide character does not fit
+	}
+	tail := suffixExact(body, room-1-width(head))
+	return indent + head + ellipsis + tail
+}
+
+// suffixExact returns the longest suffix of s that fits in w columns.
+func suffixExact(s string, w int) string {
+	n := 0
+	start := len(s)
+	for start > 0 {
+		r, size := lastRune(s[:start])
+		if n+runeWidth(r) > w {
+			break
+		}
+		n += runeWidth(r)
+		start -= size
+	}
+	return s[start:]
+}
+
+func lastRune(s string) (rune, int) {
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i]&0xC0 != 0x80 { // the first byte of a UTF-8 sequence
+			r, _ := decodeRune(s[i:])
+			return r, len(s) - i
+		}
+	}
+	return 0, len(s)
+}
+
+// padMiddle shortens plain text s in the middle to w columns, as
+// truncateMiddle does, and fills the rest with spaces.
+func padMiddle(s string, w int) string {
+	s = truncateMiddle(s, w)
+	return s + strings.Repeat(" ", max(0, w-width(s)))
+}
+
 // padRight truncates plain text s to w columns and fills the rest with
 // spaces.
 func padRight(s string, w int) string {

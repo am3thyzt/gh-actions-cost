@@ -218,11 +218,15 @@ func (m *Model) topReposBox(page, n, w int, focused bool) []string {
 		lines = []string{faint(" " + m.cat.T("repos.none"))}
 	}
 	total := m.value(m.report().Summary.Totals)
+	// The ranking has no header, so minutes carry their unit.
 	names := make([]string, len(rows))
+	values := make([]string, len(rows))
 	for i, rp := range rows {
 		names[i] = m.repoName(rp.Name)
+		values[i] = m.metricValueUnit(m.value(rp.Totals))
 	}
-	nameW := nameWidth(names, 8, max(8, w-4-1-colNum-colShare-2))
+	valW := nameWidth(values, colNum, 1<<20)
+	nameW := nameWidth(names, 8, max(8, w-4-1-valW-colShare-2))
 	for i := m.topRepos.offset; i < min(len(rows), m.topRepos.offset+page); i++ {
 		rp := rows[i]
 		name := padRight(names[i], nameW)
@@ -233,7 +237,7 @@ func (m *Model) topReposBox(page, n, w int, focused bool) []string {
 		if i == m.topRepos.cursor {
 			mark = rowOpens
 		}
-		lines = append(lines, row(mark, focused, name+" "+padLeft(m.metricValue(m.value(rp.Totals)), colNum)+" "+
+		lines = append(lines, row(mark, focused, name+" "+padLeft(values[i], valW)+" "+
 			padLeft(share(m.value(rp.Totals), total), colShare-1)))
 	}
 	return panelBox(m.topTitle(), padLines(lines, n), w, focused, m.rangeLabel(m.topRepos.offset, page, len(rows)))
@@ -252,9 +256,9 @@ func (m *Model) dayReposBox(page, n, w int, focused bool) []string {
 		names = append(names, m.repoName(rt.Name))
 	}
 	nameW := nameWidth(names, 8, max(8, w-4-1-colNum-colShare-2))
-	col := m.cat.T("column.minutes")
+	col := m.cat.T("tui.column.minutes")
 	if m.metric == metricNet {
-		col = m.cat.T("column.net")
+		col = m.cat.T("tui.column.net")
 	}
 	lines := []string{faint(" " + padRight(names[0], nameW) + " " + padLeft(col, colNum) + " " + padLeft(m.cat.T("column.share"), colShare-1))}
 	if len(rows) == 0 {
@@ -333,9 +337,9 @@ func (m *Model) daySummaryLines(i, n, w int) []string {
 	label := func(key string) string { return padRight(m.cat.T(key), labelW) }
 	lines := []string{
 		head,
-		label("summary.minutes") + bold(m.minutes(d.Minutes)) + mark + "  " +
-			faint(m.cat.T("overview.to_date", "value", m.minutes(mtdMin))) + mtdMark,
-		label("summary.net") + bold(m.usd(d.Net)) + mark + "  " +
+		label("tui.summary.minutes") + bold(m.minutesUnit(d.Minutes)) + mark + "  " +
+			faint(m.cat.T("overview.to_date", "value", m.minutesUnit(mtdMin))) + mtdMark,
+		label("tui.summary.net") + bold(m.usd(d.Net)) + mark + "  " +
 			faint(m.cat.T("overview.to_date", "value", m.usd(mtdNet))) + mtdMark,
 		label("costs.gross") + m.usd(d.Gross) + " · " + m.cat.T("costs.discounts") + " " + m.usd(d.Discount),
 		label("overview.repositories") + count,

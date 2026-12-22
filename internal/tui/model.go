@@ -143,9 +143,11 @@ type Model struct {
 	tab        tab
 	metric     metric
 	cumulative bool
-	// sortByName switches Repositories from the active metric to names.
+	// sortByName switches Repositories from the active metric, largest
+	// first, to names.
 	sortByName bool
-	// sortByMetric switches Daily from dates to the active metric.
+	// sortByMetric switches Daily from dates, oldest first, to the active
+	// metric, largest first. Charts and running totals stay in date order.
 	sortByMetric bool
 
 	days  list
@@ -496,17 +498,18 @@ func (m *Model) key(k string) tea.Cmd {
 	case "g":
 		m.cumulative = !m.cumulative
 	case "s":
-		switch m.tab {
-		case tabDaily:
-			m.sortByMetric = !m.sortByMetric
-			m.days = list{cursor: 0}
-		case tabRepos:
-			m.sortByName = !m.sortByName
-			m.repos = list{}
-		default:
-			return nil // only Daily and Repositories sort
+		if !m.canSort() {
+			return nil
 		}
-		m.closeDetail()
+		// Reordering keeps the same day or repository selected, by
+		// identity, and scrolls only as far as it needs to show it.
+		keep := m.selection()
+		if m.tab == tabDaily {
+			m.sortByMetric = !m.sortByMetric
+		} else {
+			m.sortByName = !m.sortByName
+		}
+		m.restoreSelection(keep)
 		m.keepVisible()
 	case "r":
 		return m.load(m.period, true)

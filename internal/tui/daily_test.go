@@ -60,9 +60,29 @@ func TestDailyColumns(t *testing.T) {
 		press(m, "g")
 		s = screen(m)
 		jun9 = rowWith(s, m.cat.Date(m.report().Days[8].Date)+" ")
-		if strings.Contains(s, cat.T("column.cum_minutes")) || !strings.Contains(s, cat.T("column.cumulative_suffix")) ||
+		// The day's columns hold running totals under the month-to-date
+		// headers.
+		if !strings.Contains(s, cat.T("column.cum_minutes")) || !strings.Contains(s, cat.T("column.cum_net")) ||
 			!containsAll(jun9, []string{" 770 ", "$4.74"}) {
 			t.Errorf("%s 60x15: Jun 9 is %q:\n%s", lang, jun9, s)
+		}
+	}
+}
+
+// The cumulative Daily list keeps the weekday beside each date where the
+// daily list does: its headers are no wider than the daily ones.
+func TestCumulativeDailyKeepsTheWeekday(t *testing.T) {
+	for _, c := range []struct {
+		lang string
+		w    int
+	}{{"en", 60}, {"ja", 64}, {"ja", 70}, {"ja", 71}, {"en", 80}, {"ja", 100}} {
+		m, _ := newTestModel(t, c.lang, c.w, 15)
+		press(m, "2")
+		daily := strings.Contains(screen(m), m.dayLabel(m.report().Days[8].Date))
+		press(m, "g")
+		s := screen(m)
+		if !strings.Contains(s, m.dayLabel(m.report().Days[8].Date)) {
+			t.Errorf("%s %dx15: no weekday in the cumulative list (daily list: %t):\n%s", c.lang, c.w, daily, s)
 		}
 	}
 }

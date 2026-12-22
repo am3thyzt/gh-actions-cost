@@ -51,7 +51,7 @@ func TestEveryScreenFitsTheTerminal(t *testing.T) {
 func TestEssentialsAt80x24(t *testing.T) {
 	for _, c := range []struct{ lang, tab, minutes, help string }{
 		{"en", "[Overview]", "Runner minutes  860", "? help"},
-		{"ja", "[概要]", "使用分数        860", "? ヘルプ"},
+		{"ja", "[概要]", "使用量          860 分", "? ヘルプ"},
 	} {
 		m, _ := newTestModel(t, c.lang, 80, 24)
 		s := screen(m)
@@ -136,7 +136,7 @@ func TestCostsSeparateCategoriesAndSKUs(t *testing.T) {
 	s := screen(m)
 	for _, want := range []string{
 		"Gross cost             $6.00", "Discounts              $0.72", "Net cost               $5.28",
-		"Runners", "860 min", "Storage", "actions_linux", "845 Minutes", "actions_storage", "12.5 GigabyteHours",
+		"Runners", "860 min", "Storage", "actions_linux", "845 min", "actions_storage", "12.5 GBh",
 		"b: open GitHub Billing",
 	} {
 		if !strings.Contains(s, want) {
@@ -198,7 +198,7 @@ func TestPartialReportWarning(t *testing.T) {
 	if !strings.Contains(s, "! 月の一部を取得できませんでした") {
 		t.Errorf("partial warning missing:\n%s", s)
 	}
-	if !strings.Contains(s, "860 !") {
+	if !strings.Contains(s, "860 分 !") {
 		t.Errorf("understated totals not marked:\n%s", s)
 	}
 	// The warning stays visible while scrolling a table.
@@ -215,7 +215,7 @@ func TestExternalTextIsEscaped(t *testing.T) {
 	src.Items[0].SKU = "sku\x1b[2J"
 	f.sources[june] = src
 	press(m, "r")
-	for _, ks := range [][]string{{"3"}, {"4"}, {"3", "s", "enter"}, {"1"}} {
+	for _, ks := range [][]string{{"3"}, {"4"}, {"3", "s", "home", "enter"}, {"1"}} {
 		press(m, ks...)
 		plain := stripStyles(m.render())
 		if strings.ContainsAny(plain, "\x1b\x07\u202e") {

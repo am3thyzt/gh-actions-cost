@@ -45,13 +45,14 @@ func (m *Model) dayTableFor(weekday, toDate bool) dayTable {
 	cum := m.cumulative && !toDate
 	mins, ok := seriesOf(metricMinutes, cum, r.Days, dayTotals)
 	nets, _ := seriesOf(metricNet, cum, r.Days, dayTotals)
-	suffix := ""
-	if cum {
-		suffix = m.cat.T("column.cumulative_suffix")
-	}
 	c.date = []string{m.cat.T("column.date")}
-	c.minutes = []string{m.cat.T("column.minutes") + suffix}
-	c.net = []string{m.cat.T("column.net") + suffix}
+	c.minutes = []string{m.cat.T("tui.column.minutes")}
+	c.net = []string{m.cat.T("tui.column.net")}
+	if cum {
+		// Running totals use the month-to-date headers, which are as
+		// narrow as the daily ones, so the weekday keeps its room.
+		c.minutes[0], c.net[0] = m.cat.T("column.cum_minutes"), m.cat.T("column.cum_net")
+	}
 	if toDate {
 		c.cumMinutes = []string{m.cat.T("column.cum_minutes")}
 		c.cumNet = []string{m.cat.T("column.cum_net")}
@@ -91,10 +92,11 @@ func (m *Model) dayTableFor(weekday, toDate bool) dayTable {
 
 // dailyTable picks the richest columns that fit in inner columns while
 // keeping dayNoteMin columns of notes: the weekday and the month-to-date
-// columns, then the month-to-date columns, then the weekday.
+// columns, then the weekday, which tells weekends apart in any order, then
+// the month-to-date columns.
 func (m *Model) dailyTable(inner int) dayTable {
 	var c dayTable
-	for _, opt := range [][2]bool{{true, true}, {false, true}, {true, false}, {false, false}} {
+	for _, opt := range [][2]bool{{true, true}, {true, false}, {false, true}, {false, false}} {
 		c = m.dayTableFor(opt[0], opt[1])
 		if c.width(dayNoteMin) <= inner {
 			return c
@@ -178,9 +180,7 @@ func (m *Model) dailyBody(w, h int) []string {
 		lines = append(lines, row(mark, focused, cells(rows[i]+1)+m.dayNote(d)))
 	}
 	title := m.cat.T("daily.title", "month", m.cat.Month(m.period))
-	if m.sortByMetric {
-		title += " · " + m.cat.T("sort.by_metric", "metric", m.metricName())
-	}
+	title += " · " + m.dayOrder()
 	list := panelBox(title, lines, listW, focused, m.rangeLabel(m.days.offset, page, len(rows)))
 	if side > 0 {
 		// The selected day's summary, as on Overview, fills the room beside

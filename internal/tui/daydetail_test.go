@@ -219,6 +219,7 @@ func TestDayDetailShowsTheSelectedRepositorysSKUs(t *testing.T) {
 			{"actions_windows", "10 Minutes", "$0.08"},
 			{"actions_storage", "100 GigabyteHours", "$0.03"},
 		} {
+			want[1] = unitText(m, want[1])
 			if l := lineWith(s, want[0]+" "); !containsAll(l, want[1:]) {
 				t.Errorf("%s: SKU row %q lacks %v:\n%s", lang, l, want[1:], s)
 			}
@@ -239,7 +240,7 @@ func TestDayDetailShowsTheSelectedRepositorysSKUs(t *testing.T) {
 		selectDetailRepo(t, m, "")
 		s = screen(m)
 		if !strings.Contains(s, m.cat.T("detail.skus_title", "name", m.cat.T("repo.unattributed"))) ||
-			!containsAll(lineWith(s, "actions_storage "), []string{"7 GigabyteHours", "$0.00"}) ||
+			!containsAll(lineWith(s, "actions_storage "), []string{"7 GBh", "$0.00"}) ||
 			strings.Contains(s, "actions_windows") {
 			t.Errorf("%s: unattributed SKUs:\n%s", lang, s)
 		}
@@ -425,8 +426,8 @@ func TestDayDetailSKUsKeepWholeQuantities(t *testing.T) {
 					continue // the rows scroll; the shown ones are checked elsewhere
 				}
 				for _, r := range rows {
-					if !strings.Contains(s, " "+r[1]+" ") {
-						t.Errorf("%s %v %s: the %s row lacks %q:\n%s", lang, size, repo, r[0], r[1], s)
+					if q := unitText(m, r[1]); !strings.Contains(s, " "+q+" ") {
+						t.Errorf("%s %v %s: the %s row lacks %q:\n%s", lang, size, repo, r[0], q, s)
 					}
 				}
 			}
@@ -481,8 +482,8 @@ func TestDayDetailSKUsKeepWholeNames(t *testing.T) {
 			selectDetailRepo(t, m, "octo-test/similar")
 			s := screen(m)
 			for _, r := range want {
-				if l := lineWith(s, r[0]); !strings.Contains(l, r[1]) {
-					t.Errorf("%s %d: %q lacks %q:\n%s", lang, w, l, r[1], s)
+				if l, q := lineWith(s, r[0]), unitText(m, r[1]); !strings.Contains(l, q) {
+					t.Errorf("%s %d: %q lacks %q:\n%s", lang, w, l, q, s)
 				}
 			}
 		}
@@ -500,7 +501,7 @@ func TestCostsKeepSKUNamesApart(t *testing.T) {
 			seen := map[string]bool{}
 			for range m.skuLen() {
 				for _, l := range strings.Split(screen(m), "\n") {
-					if i := strings.Index(l, "    actions"); i >= 0 {
+					if i := strings.Index(l, "    action"); i >= 0 {
 						seen[strings.Fields(l[i:])[0]] = true
 					}
 				}
@@ -514,7 +515,7 @@ func TestCostsKeepSKUNamesApart(t *testing.T) {
 				continue
 			}
 			for _, sku := range r.SKUs {
-				qty := m.measure(sku.Quantity, i18n.Number) + " " + sku.Unit
+				qty := m.quantity(sku.Quantity, sku.Unit)
 				// A name too long for any column is shortened; the rest
 				// stay whole.
 				name := sku.SKU
@@ -537,4 +538,10 @@ func TestCostsKeepSKUNamesApart(t *testing.T) {
 			}
 		}
 	}
+}
+
+// unitText replaces the unit labels of the report in s, Minutes and
+// GigabyteHours, with the short labels m shows.
+func unitText(m *Model, s string) string {
+	return strings.NewReplacer(" Minutes", " "+m.cat.T("unit.minutes"), " GigabyteHours", " GBh").Replace(s)
 }

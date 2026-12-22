@@ -182,7 +182,7 @@ func (m *Model) keysLine(w int) string {
 		if detail {
 			add("Esc", "key.back", keyMove)
 		}
-		if !detail && m.report() != nil && (m.tab == tabDaily || m.tab == tabRepos) {
+		if m.canSort() {
 			add("s", "key.sort", keyOther)
 		}
 		if !detail && m.tab == tabCosts && m.cfg.OpenBilling != nil {
@@ -366,7 +366,7 @@ func (m *Model) helpLines(w int) []string {
 			inner = append(inner, bold(padRight(k, keyW))+l)
 		}
 	}
-	for _, key := range []string{"help.marks", "help.chart", "help.range", "help.note", "costs.note", "budget.local_only"} {
+	for _, key := range []string{"help.marks", "help.chart", "help.range", "help.units", "help.note", "tui.costs.note", "budget.local_only"} {
 		inner = append(inner, "")
 		inner = append(inner, wrap(m.cat.T(key), w-4)...)
 	}
@@ -440,12 +440,68 @@ func (m *Model) minutes(v usage.Measure) string {
 	return m.measure(v, i18n.Number)
 }
 
+// minutesUnit formats runner minutes exactly, followed by their unit, for
+// places without a column header that gives it.
+func (m *Model) minutesUnit(v usage.Measure) string {
+	if v.Unknown {
+		return m.cat.T("value.unknown")
+	}
+	return i18n.Number(v.Value) + " " + m.cat.T("unit.minutes")
+}
+
+// quantity formats a SKU quantity with a short label for its unit: min or
+// 分 for minutes and GBh for gigabyte-hours. Storage quantities are rounded
+// to two decimal places for display only; minutes and quantities in other
+// units stay exact, and an unfamiliar unit keeps its own label.
+func (m *Model) quantity(v usage.Measure, unit string) string {
+	label, storage := sanitize(unit), false
+	switch unitKey(unit) {
+	case "minute", "minutes":
+		label = m.cat.T("unit.minutes")
+	case "gigabytehour", "gigabytehours", "gbh":
+		label, storage = "GBh", true
+	case "gigabyte", "gigabytes", "gb":
+		label, storage = "GB", true
+	}
+	if storage {
+		return m.measure(v, compactQuantity) + " " + label
+	}
+	return m.measure(v, i18n.Number) + " " + label
+}
+
+// unitKey reduces a unit label such as "GigabyteHours" or "gigabyte-hours"
+// to lower-case letters and digits, as the report does to compare units.
+func unitKey(u string) string {
+	var b strings.Builder
+	for _, c := range strings.ToLower(u) {
+		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' {
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+// compactQuantity rounds d half up to two decimal places for display. A
+// value that would round to zero shows as below 0.01, so it does not read
+// as no usage.
+func compactQuantity(d usage.Decimal) string {
+	r := d.RoundHalfUp(2)
+	switch {
+	case r.Sign() == 0 && d.Sign() > 0:
+		return "<0.01"
+	case r.Sign() == 0 && d.Sign() < 0:
+		return ">-0.01"
+	}
+	return i18n.Number(r)
+}
+
 // usd formats an amount in USD.
 func (m *Model) usd(v usage.Measure) string {
 	return m.measure(v, i18n.USD)
 }
 
-// metricValue formats v in the active metric.
+// metricValue formats v in the active metric, for a column whose header
+// gives the unit.
 func (m *Model) metricValue(v usage.Measure) string {
 	if m.metric == metricNet {
 		return m.usd(v)
@@ -453,11 +509,20 @@ func (m *Model) metricValue(v usage.Measure) string {
 	return m.minutes(v)
 }
 
+// metricValueUnit formats v in the active metric with minutes followed by
+// their unit, for places without a header.
+func (m *Model) metricValueUnit(v usage.Measure) string {
+	if m.metric == metricNet {
+		return m.usd(v)
+	}
+	return m.minutesUnit(v)
+}
+
 // metricLabel names the active metric, daily or cumulative.
 func (m *Model) metricLabel() string {
-	key := "metric.minutes"
+	key := "tui.metric.minutes"
 	if m.metric == metricNet {
-		key = "metric.net"
+		key = "tui.metric.net"
 	}
 	if m.cumulative {
 		return m.cat.T("chart.cumulative", "metric", m.cat.T(key))

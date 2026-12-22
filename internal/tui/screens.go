@@ -119,10 +119,10 @@ func (m *Model) chart(title, name string, ps []point, sel, w, h int, focused boo
 	lines, compact := plot(spec, w-4, boxLines(max(chartBoxMin, h)))
 	var values string
 	if top := scaleMax(ps); compact && top.Sign() > 0 {
-		values += " · " + m.cat.T("chart.max", "value", m.metricValue(usage.Measure{Value: top}))
+		values += " · " + m.cat.T("chart.max", "value", m.metricValueUnit(usage.Measure{Value: top}))
 	}
 	if r := m.report(); sel >= 0 && sel < len(ps) && ps[sel].started && r != nil && sel < len(r.Days) {
-		values += " · " + m.cat.T("chart.selected", "date", m.cat.Date(r.Days[sel].Date), "value", m.metricValue(ps[sel].value))
+		values += " · " + m.cat.T("chart.selected", "date", m.cat.Date(r.Days[sel].Date), "value", m.metricValueUnit(ps[sel].value))
 	}
 	if name != "" {
 		// panelBox fits a title in w-6 columns.
@@ -157,9 +157,9 @@ func (m *Model) topTitle() string {
 
 func (m *Model) metricName() string {
 	if m.metric == metricNet {
-		return m.cat.T("metric.net")
+		return m.cat.T("tui.metric.net")
 	}
-	return m.cat.T("metric.minutes")
+	return m.cat.T("tui.metric.minutes")
 }
 
 // summaryLines lists minutes, net cost, the forecast and budget progress
@@ -169,8 +169,8 @@ func (m *Model) summaryLines(r *usage.Report, w, n int) []string {
 	label := func(key string) string { return padRight(m.cat.T(key), labelW) }
 	sum := r.Summary.Totals
 	lines := []string{
-		label("summary.minutes") + bold(m.minutes(sum.Minutes)) + incompleteMark(sum),
-		label("summary.net") + bold(m.usd(sum.Net)) + incompleteMark(sum),
+		label("tui.summary.minutes") + bold(m.minutesUnit(sum.Minutes)) + incompleteMark(sum),
+		label("tui.summary.net") + bold(m.usd(sum.Net)) + incompleteMark(sum),
 	}
 	var forecast, budget []string
 	f := r.Forecast()
@@ -218,7 +218,7 @@ func (m *Model) budgetLines(r *usage.Report, target *usage.Decimal, w int, withB
 	switch b.State {
 	case usage.BudgetUnknown:
 		var out []string
-		for _, l := range wrap(m.cat.T("budget.unknown", "target", t), w) {
+		for _, l := range wrap(m.cat.T("tui.budget.unknown", "target", t), w) {
 			out = append(out, faint(l))
 		}
 		return out
@@ -294,7 +294,7 @@ func (m *Model) reposBody(w, h int) []string {
 	}
 	nameW := nameWidth(names, 12, w-4-2-2*(colNum+1)-colShare-1)
 	header := " " + padRight(m.cat.T("column.repository"), nameW) + " " +
-		padLeft(m.cat.T("column.minutes"), colNum) + " " + padLeft(m.cat.T("column.net"), colNum) + " " +
+		padLeft(m.cat.T("tui.column.minutes"), colNum) + " " + padLeft(m.cat.T("tui.column.net"), colNum) + " " +
 		padLeft(m.cat.T("column.share"), colShare)
 	lines := []string{faint(header)}
 	if len(rows) == 0 {
@@ -320,11 +320,7 @@ func (m *Model) reposBody(w, h int) []string {
 	for _, l := range nameLines {
 		lines = append(lines, faint(l))
 	}
-	order := m.cat.T("sort.by_metric", "metric", m.metricName())
-	if m.sortByName {
-		order = m.cat.T("sort.by_name")
-	}
-	return panelBox(m.cat.T("repos.title", "count", itoa(len(rows)))+" · "+order, lines, w, focused, m.rangeLabel(m.repos.offset, page, len(rows)))
+	return panelBox(m.cat.T("repos.title", "count", itoa(len(rows)))+" · "+m.repoOrder(), lines, w, focused, m.rangeLabel(m.repos.offset, page, len(rows)))
 }
 
 func (m *Model) repoDetailBody(w, h int) []string {
@@ -336,7 +332,7 @@ func (m *Model) repoDetailBody(w, h int) []string {
 	ps := m.chartPoints(r.Days, func(i int) usage.Totals { return rp.Daily[i] }, func(i int) bool { return rp.Daily[i].Rows == 0 })
 	p := m.repoTrendPair(w, h)
 	header := " " + padRight(m.cat.T("column.date"), colDate) + " " +
-		padLeft(m.cat.T("column.minutes"), colNum) + " " + padLeft(m.cat.T("column.net"), colNum)
+		padLeft(m.cat.T("tui.column.minutes"), colNum) + " " + padLeft(m.cat.T("tui.column.net"), colNum)
 	lines := []string{faint(header)}
 	page := listRows(p.listH, 0)
 	focused := m.focused() == panelRepoDays
@@ -391,7 +387,7 @@ func (m *Model) costsSummary(w, level int) []string {
 		lines = []string{
 			label("costs.gross") + amount(sum.Gross),
 			label("costs.discounts") + amount(sum.Discount),
-			label("costs.net") + bold(amount(sum.Net)) + incompleteMark(sum),
+			label("tui.costs.net") + bold(amount(sum.Net)) + incompleteMark(sum),
 		}
 	}
 	d := m.current().data
@@ -418,7 +414,7 @@ func (m *Model) costsSummary(w, level int) []string {
 		}
 	}
 	if notes {
-		for _, l := range wrap(m.cat.T("costs.note"), w-4) {
+		for _, l := range wrap(m.cat.T("tui.costs.note"), w-4) {
 			lines = append(lines, faint(l))
 		}
 	}
@@ -486,7 +482,7 @@ func (m *Model) costsLayout(w, h int) costsLayout {
 // most w columns, or only the net cost when they do not fit.
 func (m *Model) costsTotalsLine(w int) string {
 	sum := m.report().Summary.Totals
-	net := m.cat.T("costs.net") + " " + bold(m.usd(sum.Net)) + incompleteMark(sum)
+	net := m.cat.T("tui.costs.net") + " " + bold(m.usd(sum.Net)) + incompleteMark(sum)
 	all := m.cat.T("costs.gross") + " " + m.usd(sum.Gross) + " · " +
 		m.cat.T("costs.discounts") + " " + m.usd(sum.Discount) + " · " + net
 	if width(all) <= w {
@@ -532,7 +528,7 @@ func (m *Model) costsTable(l costsLayout) []string {
 	rows := m.costRows()
 	names := []string{m.cat.T("column.item")}
 	qtys := []string{m.cat.T("column.quantity")}
-	amounts := [3][]string{{m.cat.T("column.gross")}, {m.cat.T("column.discounts")}, {m.cat.T("column.net")}}
+	amounts := [3][]string{{m.cat.T("column.gross")}, {m.cat.T("column.discounts")}, {m.cat.T("tui.column.net")}}
 	for _, cr := range rows {
 		names = append(names, m.costRowName(cr))
 		qtys = append(qtys, m.costRowQuantity(cr))
@@ -549,7 +545,7 @@ func (m *Model) costsTable(l costsLayout) []string {
 	page := listRows(l.tableH, l.hintLines())
 	for i := m.skus.offset; i < min(len(rows), m.skus.offset+page); i++ {
 		cr := rows[i]
-		name := padRight(names[i+1], itemW)
+		name := padMiddle(names[i+1], itemW)
 		if cr.sku == nil {
 			name = bold(name)
 		}
@@ -571,9 +567,9 @@ func (m *Model) costsTable(l costsLayout) []string {
 func (m *Model) costRowQuantity(cr costRow) string {
 	switch {
 	case cr.sku != nil:
-		return m.measure(cr.sku.Quantity, i18n.Number) + " " + sanitize(cr.sku.Unit)
+		return m.quantity(cr.sku.Quantity, cr.sku.Unit)
 	case cr.category == usage.CategoryRunner:
-		return m.minutes(cr.totals.Minutes) + " " + m.cat.T("unit.minutes")
+		return m.minutesUnit(cr.totals.Minutes)
 	}
 	return ""
 }
