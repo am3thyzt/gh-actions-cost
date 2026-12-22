@@ -48,6 +48,7 @@ Budget comparisons are display-only. Reject `--budget` with `--format` to avoid 
 | `--budget USD` | Optional nonnegative USD amount with up to two decimal places, e.g. `25.50`. Reject signs, currency symbols, exponents and grouping separators. |
 | `-f`, `--format` | `json` or `csv` to stdout without UI. Reject explicit UI, server, budget and language flags. |
 | `-h`, `--help`, `-v`, `--version` | Print help or version without authentication. |
+| `licenses` (command) | Print the license texts of the bundled third-party software without authentication. |
 
 Reject invalid values before API access. Send errors to stderr and exit nonzero: 2 for invalid flags, arguments or values, 1 for other failures. A partial export still exits 0 with warnings on stderr.
 
