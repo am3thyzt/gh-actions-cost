@@ -20,7 +20,8 @@ Personal accounts, checked 2026-12-20. The planned views should share a monthly 
 - **Verified** — In the tested GitHub CLI session, adding `read:user` exposed `plan.name` but both billing reads still returned 404. Adding `user` made both return 200 with the existing OAuth login. No separate PAT was needed. For a confirmed scope mismatch, offer `gh auth refresh -h github.com -s user` with an explanation of the broader access. Never run it automatically.
 - **Documented** — Start with `gh auth status` and resolve the current login via `gh api user --jq .login`. The private profile response (OAuth/classic PAT with `read:user` or `user`) can include `plan.name`. The report requires enhanced billing. GitHub describes the new platform as generally available.
 - **Documented** — Both billing reads list fine-grained PATs and GitHub App **user** tokens with **Plan (read)**. Installation tokens are not listed. The OAuth `user` scope includes profile write access. Obtain consent before broadening access.
-- **Unverified** — Classic PAT and isolated Plan read tests remain open. On 403 check rate headers, token type, permissions and account eligibility. On 404 also check the authenticated login and accepted scopes. Keep credentials and reports out of logs.
+- **Verified** — On 2026-12-22 the account owner tested a fine-grained PAT whose only added permission was Plan (read-only). Both monthly requests for a closed month returned 200. The check covered status codes only, not totals. It needs no profile write access, unlike the OAuth `user` scope. `GH_TOKEN` takes precedence over the saved GitHub CLI login.
+- **Unverified** — Classic PAT tests remain open. On 403 check rate headers, token type, permissions and account eligibility. On 404 also check the authenticated login and accepted scopes. Keep credentials and reports out of logs.
 
 ## API Endpoints
 
