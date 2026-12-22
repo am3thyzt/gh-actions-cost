@@ -15,29 +15,16 @@ const (
 	labelW   = 16
 )
 
+// dayListW is the width a list of days needs: the date, two amounts and a
+// note such as "today, provisional".
+const dayListW = 4 + 1 + colDate + 1 + colNum + 1 + colNum + 2 + 24
+
+// maxTopRepos bounds the Overview ranking; Repositories lists the rest.
+const maxTopRepos = 10
+
 // bodyHeight is the number of lines between the header and the warnings.
 func (m *Model) bodyHeight() int {
 	return m.height - 4 - len(m.warningLines(m.width))
-}
-
-// chartRows returns the bar chart height for a body of h lines, or 0 to
-// use a one-line sparkline instead.
-func chartRows(h int) int {
-	if h < 18 {
-		return 0
-	}
-	return clamp((h-10)/2, 3, 8)
-}
-
-// chartBoxHeight is the total height of a chart box for a body of h lines.
-func chartBoxHeight(h int) int {
-	return max(1, chartRows(h)) + 1 + 2 // bars, axis, border
-}
-
-// tableRows is how many rows fit in a table box of total height h with a
-// header line and extra lines of its own.
-func tableRows(h, extra int) int {
-	return max(1, h-2-1-extra)
 }
 
 // pageRows returns the number of visible rows in the current list.
@@ -55,16 +42,35 @@ func (m *Model) pageRows() int {
 	return 1
 }
 
+// dailyPair lays out the Daily chart and the list of days.
+func (m *Model) dailyPair(w, h int) pair {
+	return pairLayout(w, h, m.dayLen()+1, dayListW)
+}
+
+// repoTrendPair lays out a repository's chart and its list of days.
+func (m *Model) repoTrendPair(w, h int) pair {
+	n := 0
+	if r := m.report(); r != nil {
+		n = len(r.Days)
+	}
+	return pairLayout(w, h, n+1, dayListW)
+}
+
+// dailyRows is the number of visible rows in the Daily list.
+func (m *Model) dailyRows() int {
+	return listRows(m.dailyPair(m.width, m.bodyHeight()).listH, 0)
+}
+
 func (m *Model) detailPageRows() int {
 	h := m.bodyHeight()
 	if m.detail == detailDay {
-		return tableRows(h, 1)
+		return listRows(h, 1)
 	}
-	return tableRows(h-chartBoxHeight(h), 0)
+	return listRows(m.repoTrendPair(m.width, h).listH, 0)
 }
 
 func (m *Model) repoPageRows() int {
-	return tableRows(m.bodyHeight(), len(m.selectedNameLines(m.width-4)))
+	return listRows(m.bodyHeight(), len(m.selectedNameLines(m.width-4)))
 }
 
 // maxNameLines bounds the lines used for the selected repository's name.
@@ -90,7 +96,7 @@ func (m *Model) costPageRows() int {
 	if m.report() == nil {
 		return 1
 	}
-	return tableRows(m.bodyHeight()-len(m.costsSummary(m.width))-2, 1)
+	return listRows(m.bodyHeight()-len(m.costsSummary(m.width))-2, 1)
 }
 
 // chart draws the daily series ps in a box with rows of bars, which
@@ -103,38 +109,74 @@ func (m *Model) chart(title string, ps []point, sel, w, rows int) []string {
 	return box(title, lines, w)
 }
 
+// chartAndList renders a chart and a list box laid out by p. A chart with
+// no height is left out.
+func (m *Model) chartAndList(p pair, title string, ps []point, sel int, list []string) []string {
+	var out []string
+	if p.chartH > 0 {
+		out = m.chart(title, ps, sel, p.chartW, chartBarRows(p.chartH))
+	}
+	if p.beside {
+		return beside(out, list, p.chartW)
+	}
+	return append(out, list...)
+}
+
 // --- Overview ---
 
 func (m *Model) overviewBody(w, h int) []string {
 	r := m.report()
+	repos := len(m.repoRowsBy(false))
 	if w >= wideWidth {
+		// The summary and the ranking side by side, the chart below them.
 		lw := w / 2
-		summary := m.summaryLines(r, lw)
-		var left []string
-		top := m.topRepoLines(len(summary), w-lw-4)
-		for len(top) < len(summary) {
-			top = append(top, "")
+		summary := m.summaryLines(r, lw, summaryMax(h))
+		n := len(summary)
+		if t := min(repos, maxTopRepos); t > n && h-t-2 >= 2*chartComfort {
+			n = t // tall terminals show more of the ranking
 		}
-		for len(summary) < len(top) {
+		top := m.topRepoLines(n, w-lw-4)
+		for len(summary) < n {
 			summary = append(summary, "")
 		}
-		left = box(m.cat.T("overview.this_month"), summary, lw)
-		right := box(m.topTitle(), top, w-lw)
-		out := make([]string, len(left))
-		for i := range left {
-			out[i] = fit(left[i], lw) + right[i]
+		for len(top) < n {
+			top = append(top, "")
 		}
-		if rows := min(h-len(out)-3, 12); rows >= 1 {
-			out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, rows)...)
+		out := beside(box(m.cat.T("overview.this_month"), summary, lw), box(m.topTitle(), top, w-lw), lw)
+		if rest := h - len(out); rest >= chartBoxMin {
+			out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, chartBarRows(rest))...)
 		}
 		return out
 	}
-	out := box(m.cat.T("overview.this_month"), m.summaryLines(r, w), w)
-	out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, 1)...)
-	if rest := h - len(out) - 2; rest > 0 {
-		out = append(out, box(m.topTitle(), m.topRepoLines(rest, w-4), w)...)
+	// One column: the summary, the chart, then the ranking. The chart gets
+	// the rows the ranking does not need.
+	out := box(m.cat.T("overview.this_month"), m.summaryLines(r, w, summaryMax(h)), w)
+	rest := h - len(out)
+	if rest < chartBoxMin {
+		return out
+	}
+	topH := 0
+	if rest >= chartBoxMin+3 {
+		need := max(1, min(repos, maxTopRepos)) + 2
+		topH = min(need, rest-max(chartBoxMin, rest/2))
+		if topH < 3 {
+			topH = 0
+		}
+	}
+	out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, chartBarRows(rest-topH))...)
+	if topH > 0 {
+		out = append(out, box(m.topTitle(), m.topRepoLines(topH-2, w-4), w)...)
 	}
 	return out
+}
+
+// summaryMax returns how many summary lines to show in a body of h rows,
+// leaving room for at least a one-row chart where possible.
+func summaryMax(h int) int {
+	if n := h - 2 - chartBoxMin; n >= 2 {
+		return n
+	}
+	return max(2, h-2)
 }
 
 func (m *Model) topTitle() string {
@@ -148,14 +190,17 @@ func (m *Model) metricName() string {
 	return m.cat.T("metric.minutes")
 }
 
-// summaryLines lists minutes, net cost, the forecast and budget progress.
-func (m *Model) summaryLines(r *usage.Report, w int) []string {
+// summaryLines lists minutes, net cost, the forecast and budget progress
+// in at most n lines. Minutes and net cost always stay; the forecast goes
+// first, then the budget, when n is too small.
+func (m *Model) summaryLines(r *usage.Report, w, n int) []string {
 	label := func(key string) string { return padRight(m.cat.T(key), labelW) }
 	sum := r.Summary.Totals
 	lines := []string{
 		label("summary.minutes") + bold(m.minutes(sum.Minutes)) + incompleteMark(sum),
 		label("summary.net") + bold(m.usd(sum.Net)) + incompleteMark(sum),
 	}
+	var forecast, budget []string
 	f := r.Forecast()
 	switch {
 	case f.Available:
@@ -164,22 +209,28 @@ func (m *Model) summaryLines(r *usage.Report, w int) []string {
 			mark = warnText(" !")
 		}
 		end := r.Days[len(r.Days)-1].Date
-		lines = append(lines, label("summary.forecast")+m.measure(f.Minutes, func(d usage.Decimal) string {
+		forecast = append(forecast, label("summary.forecast")+m.measure(f.Minutes, func(d usage.Decimal) string {
 			return m.cat.T("forecast.value", "minutes", i18n.Rounded(d), "date", m.cat.Date(end))
 		})+mark)
 	case usage.PeriodOf(r.AsOf) == r.Period:
-		lines = append(lines, label("summary.forecast")+faint(m.cat.T("forecast.later")))
+		forecast = append(forecast, label("summary.forecast")+faint(m.cat.T("forecast.later")))
 	}
 	if d := m.current().data; d != nil && d.Target != nil {
 		for i, l := range m.budgetLines(r, d.Target, w-4-labelW) {
 			if i == 0 {
-				lines = append(lines, label("summary.budget")+l)
+				budget = append(budget, label("summary.budget")+l)
 			} else {
-				lines = append(lines, strings.Repeat(" ", labelW)+l)
+				budget = append(budget, strings.Repeat(" ", labelW)+l)
 			}
 		}
 	}
-	return lines
+	if len(lines)+len(forecast)+len(budget) > n {
+		forecast = nil
+	}
+	if len(lines)+len(budget) > n {
+		budget = nil
+	}
+	return append(append(lines, forecast...), budget...)
 }
 
 // budgetLines shows progress against a local target in w columns: the
@@ -237,10 +288,15 @@ func (m *Model) topRepoLines(n, w int) []string {
 	if len(rows) == 0 {
 		return []string{faint(m.cat.T("repos.none"))}
 	}
+	rows = rows[:min(n, len(rows))]
 	total := m.value(m.report().Summary.Totals)
-	nameW := max(8, w-colNum-colShare-2)
+	names := make([]string, len(rows))
+	for i, r := range rows {
+		names[i] = m.repoName(r.Name)
+	}
+	nameW := nameWidth(names, 8, max(8, w-colNum-colShare-2))
 	var out []string
-	for _, r := range rows[:min(n, len(rows))] {
+	for _, r := range rows {
 		out = append(out, padRight(m.repoName(r.Name), nameW)+" "+
 			padLeft(m.metricValue(m.value(r.Totals)), colNum)+" "+
 			padLeft(share(m.value(r.Totals), total), colShare-1))
@@ -262,8 +318,7 @@ func (m *Model) dailyBody(w, h int) []string {
 		return m.dayDetailBody(w, h)
 	}
 	r := m.report()
-	sel := m.selectedDay()
-	out := m.chart(m.metricLabel(), m.dayPoints(), sel, w, chartRows(h))
+	p := m.dailyPair(w, h)
 	dayTotals := func(i int) usage.Totals { return r.Days[i].Totals }
 	mins, ok := m.seriesOf(metricMinutes, r.Days, dayTotals)
 	nets, _ := m.seriesOf(metricNet, r.Days, dayTotals)
@@ -276,7 +331,7 @@ func (m *Model) dailyBody(w, h int) []string {
 		padLeft(m.cat.T("column.net")+cum, colNum) + "  " + m.cat.T("column.note")
 	lines := []string{faint(header)}
 	rows := m.dayRows()
-	page := tableRows(h-len(out), 0)
+	page := listRows(p.listH, 0)
 	for i := m.days.offset; i < min(len(rows), m.days.offset+page); i++ {
 		d := &r.Days[rows[i]]
 		minutes, net := "", ""
@@ -290,7 +345,7 @@ func (m *Model) dailyBody(w, h int) []string {
 	if m.sortByMetric {
 		title += " · " + m.cat.T("sort.by_metric", "metric", m.metricName())
 	}
-	return append(out, box(title, lines, w)...)
+	return m.chartAndList(p, m.metricLabel(), m.dayPoints(), m.selectedDay(), box(title, lines, p.listW))
 }
 
 // dayNote explains the state of a day in words, not only by color.
@@ -317,10 +372,15 @@ func (m *Model) dayDetailBody(w, h int) []string {
 	rows := m.dayRepoRows()
 	total := m.value(d.Totals)
 	showShare := share(total, total) != "" // hidden when the day's total is zero
-	nameW := w - 4 - 2 - 2*(colNum+1)
+	avail := w - 4 - 2 - 2*(colNum+1)
 	if showShare {
-		nameW -= colShare + 1
+		avail -= colShare + 1
 	}
+	names := []string{m.cat.T("column.repository")}
+	for _, rt := range rows {
+		names = append(names, m.repoName(rt.Name))
+	}
+	nameW := nameWidth(names, 12, avail)
 	header := " " + padRight(m.cat.T("column.repository"), nameW) + " " +
 		padLeft(m.cat.T("column.minutes"), colNum) + " " + padLeft(m.cat.T("column.net"), colNum)
 	if showShare {
@@ -333,7 +393,7 @@ func (m *Model) dayDetailBody(w, h int) []string {
 	if len(rows) == 0 {
 		lines = append(lines, faint(" "+m.cat.T("day.empty")))
 	}
-	page := tableRows(h, 1)
+	page := listRows(h, 1)
 	for i := m.detailRows.offset; i < min(len(rows), m.detailRows.offset+page); i++ {
 		rt := rows[i]
 		cells := padRight(m.repoName(rt.Name), nameW) + " " + padLeft(m.minutes(rt.Minutes), colNum) + " " + padLeft(m.usd(rt.Net), colNum)
@@ -354,7 +414,11 @@ func (m *Model) reposBody(w, h int) []string {
 	}
 	rows := m.repoRows()
 	total := m.value(m.report().Summary.Totals)
-	nameW := w - 4 - 2 - 3*(colNum+1) + colNum - colShare
+	names := []string{m.cat.T("column.repository")}
+	for _, rp := range rows {
+		names = append(names, m.repoName(rp.Name))
+	}
+	nameW := nameWidth(names, 12, w-4-2-2*(colNum+1)-colShare-1)
 	header := " " + padRight(m.cat.T("column.repository"), nameW) + " " +
 		padLeft(m.cat.T("column.minutes"), colNum) + " " + padLeft(m.cat.T("column.net"), colNum) + " " +
 		padLeft(m.cat.T("column.share"), colShare)
@@ -363,7 +427,7 @@ func (m *Model) reposBody(w, h int) []string {
 		lines = append(lines, faint(" "+m.cat.T("repos.none")))
 	}
 	nameLines := m.selectedNameLines(w - 4)
-	page := tableRows(h, len(nameLines))
+	page := listRows(h, len(nameLines))
 	for i := m.repos.offset; i < min(len(rows), m.repos.offset+page); i++ {
 		rp := rows[i]
 		name := padRight(m.repoName(rp.Name), nameW)
@@ -373,9 +437,6 @@ func (m *Model) reposBody(w, h int) []string {
 		cells := name + " " + padLeft(m.minutes(rp.Minutes), colNum) + " " + padLeft(m.usd(rp.Net), colNum) + " " +
 			padLeft(share(m.value(rp.Totals), total), colShare)
 		lines = append(lines, row(i == m.repos.cursor, cells))
-	}
-	for len(lines) < page+1 {
-		lines = append(lines, "")
 	}
 	for _, l := range nameLines {
 		lines = append(lines, faint(l))
@@ -395,12 +456,11 @@ func (m *Model) repoDetailBody(w, h int) []string {
 	r := m.report()
 	vals, ok := m.series(r.Days, func(i int) usage.Totals { return rp.Daily[i] })
 	ps := points(vals, ok, func(i int) bool { return rp.Daily[i].Rows == 0 })
-	title := m.metricLabel() + " · " + m.repoName(rp.Name)
-	out := m.chart(title, ps, m.detailRows.cursor, w, chartRows(h))
+	p := m.repoTrendPair(w, h)
 	header := " " + padRight(m.cat.T("column.date"), colDate) + " " +
 		padLeft(m.cat.T("column.minutes"), colNum) + " " + padLeft(m.cat.T("column.net"), colNum)
 	lines := []string{faint(header)}
-	page := tableRows(h-len(out), 0)
+	page := listRows(p.listH, 0)
 	for i := m.detailRows.offset; i < min(len(r.Days), m.detailRows.offset+page); i++ {
 		d := &r.Days[i]
 		minutes, net, note := "", "", m.dayNote(d)
@@ -414,7 +474,8 @@ func (m *Model) repoDetailBody(w, h int) []string {
 		cells := padRight(m.cat.Date(d.Date), colDate) + " " + padLeft(minutes, colNum) + " " + padLeft(net, colNum) + "  " + note
 		lines = append(lines, row(i == m.detailRows.cursor, cells))
 	}
-	return append(out, box(m.cat.T("detail.repo_title", "name", m.repoName(rp.Name)), lines, w)...)
+	list := box(m.cat.T("detail.repo_title", "name", m.repoName(rp.Name)), lines, p.listW)
+	return m.chartAndList(p, m.metricLabel()+" · "+m.repoName(rp.Name), ps, m.detailRows.cursor, list)
 }
 
 // --- Costs ---
@@ -470,7 +531,7 @@ func (m *Model) costsBody(w, h int) []string {
 	table := []string{faint(header)}
 	rows := m.costRows()
 	rest := h - len(out)
-	page := tableRows(rest, 1)
+	page := listRows(rest, 1)
 	for i := m.skus.offset; i < min(len(rows), m.skus.offset+page); i++ {
 		cr := rows[i]
 		var name, qty string
@@ -502,9 +563,3 @@ func (m *Model) costsBody(w, h int) []string {
 }
 
 func itoa(n int) string { return i18n.Number(usage.NewDecimal(int64(n))) }
-
-// dailyRows is the number of visible rows in the Daily list.
-func (m *Model) dailyRows() int {
-	h := m.bodyHeight()
-	return tableRows(h-chartBoxHeight(h), 0)
-}

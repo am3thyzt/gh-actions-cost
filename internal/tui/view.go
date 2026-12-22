@@ -10,14 +10,6 @@ import (
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 )
 
-// Minimum terminal size for the full layout.
-const (
-	minWidth  = 60
-	minHeight = 16
-	// wideWidth switches Overview to side-by-side panels.
-	wideWidth = 100
-)
-
 // View renders the screen in the alternate screen buffer, so the terminal
 // is restored on exit.
 func (m *Model) View() tea.View {
@@ -31,10 +23,12 @@ func (m *Model) View() tea.View {
 func (m *Model) render() string {
 	w, h := m.width, m.height
 	if w < minWidth || h < minHeight {
+		// Only a resize hint, centered and wrapped to the window, so no
+		// panel fragments remain from a larger size.
 		lines := wrap(m.cat.T("screen.too_small",
 			"width", strconv.Itoa(w), "height", strconv.Itoa(h),
-			"min_width", strconv.Itoa(minWidth), "min_height", strconv.Itoa(minHeight)), max(1, w))
-		return frame(lines, w, h)
+			"min_width", strconv.Itoa(minWidth), "min_height", strconv.Itoa(minHeight)), max(1, w-2))
+		return frame(centered(lines, w, h), w, h)
 	}
 	warnings := m.warningLines(w)
 	bodyH := h - 4 - len(warnings)
@@ -223,17 +217,27 @@ func (m *Model) warningLines(w int) []string {
 			msgs = append(msgs, m.cat.T("warn.out_of_period", "rows", strconv.Itoa(wn.Rows)))
 		}
 	}
-	const maxLines = 3
+	if len(msgs) == 0 {
+		return nil
+	}
+	// Short terminals keep one line, so the totals keep their rows.
+	maxLines := 3
+	if m.height < shortHeight {
+		maxLines = 1
+	}
 	var lines []string
 	for _, msg := range msgs {
 		for _, l := range wrap("! "+msg, w-2) {
 			lines = append(lines, " "+warnText(l))
 		}
 	}
-	if len(lines) > maxLines {
-		lines = append(lines[:maxLines-1], " "+warnText(truncate(m.cat.T("warn.more", "count", strconv.Itoa(len(msgs))), w-2)))
+	if len(lines) <= maxLines {
+		return lines
 	}
-	return lines
+	if len(msgs) == 1 && maxLines == 1 {
+		return []string{" " + warnText(truncate("! "+msgs[0], w-2))}
+	}
+	return append(lines[:maxLines-1], " "+warnText(truncate(m.cat.T("warn.more", "count", strconv.Itoa(len(msgs))), w-2)))
 }
 
 // noDataBody shows loading or a failure when no report is available.
