@@ -101,21 +101,23 @@ func (m *Model) costPageRows() int {
 }
 
 // chart draws the daily series ps in a box with rows of bars, which
-// is a one-line sparkline when rows is 1.
-func (m *Model) chart(title string, ps []point, sel, w, rows int) []string {
+// is a one-line sparkline when rows is 1. focused marks a chart that
+// shares the focused list's selection.
+func (m *Model) chart(title string, ps []point, sel, w, rows int, focused bool) []string {
 	lines := bars(ps, max(1, rows), w-4, sel)
 	if top := scaleMax(ps); top.Sign() > 0 {
 		title += " · " + m.cat.T("chart.max", "value", m.metricValue(usage.Measure{Value: top}))
 	}
-	return box(title, lines, w)
+	return panelBox(title, lines, w, focused, "")
 }
 
 // chartAndList renders a chart and a list box laid out by p. A chart with
-// no height is left out.
-func (m *Model) chartAndList(p pair, title string, ps []point, sel int, list []string) []string {
+// no height is left out. The chart and the list share one selection, so
+// they share the focus too.
+func (m *Model) chartAndList(p pair, title string, ps []point, sel int, list []string, focused bool) []string {
 	var out []string
 	if p.chartH > 0 {
-		out = m.chart(title, ps, sel, p.chartW, chartBarRows(p.chartH))
+		out = m.chart(title, ps, sel, p.chartW, chartBarRows(p.chartH), focused)
 	}
 	if p.beside {
 		return beside(out, list, p.chartW)
@@ -145,7 +147,7 @@ func (m *Model) overviewBody(w, h int) []string {
 		}
 		out := beside(box(m.cat.T("overview.this_month"), summary, lw), box(m.topTitle(), top, w-lw), lw)
 		if rest := h - len(out); rest >= chartBoxMin {
-			out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, chartBarRows(rest))...)
+			out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, chartBarRows(rest), false)...)
 		}
 		return out
 	}
@@ -164,7 +166,7 @@ func (m *Model) overviewBody(w, h int) []string {
 			topH = 0
 		}
 	}
-	out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, chartBarRows(rest-topH))...)
+	out = append(out, m.chart(m.metricLabel(), m.dayPoints(), m.selectedDay(), w, chartBarRows(rest-topH), false)...)
 	if topH > 0 {
 		out = append(out, box(m.topTitle(), m.topRepoLines(topH-2, w-4), w)...)
 	}
@@ -334,20 +336,29 @@ func (m *Model) dailyBody(w, h int) []string {
 	lines := []string{faint(header)}
 	rows := m.dayRows()
 	page := listRows(p.listH, 0)
+	focused := m.focused() == panelDays
 	for i := m.days.offset; i < min(len(rows), m.days.offset+page); i++ {
 		d := &r.Days[rows[i]]
 		minutes, net := "", ""
 		if ok[rows[i]] {
 			minutes, net = m.minutes(mins[rows[i]]), m.usd(nets[rows[i]])
 		}
+		mark := rowPlain
+		if i == m.days.cursor {
+			mark = rowSelected
+			if d.Known() {
+				mark = rowOpens // only started days have repositories to show
+			}
+		}
 		cells := padRight(m.cat.Date(d.Date), colDate) + " " + padLeft(minutes, colNum) + " " + padLeft(net, colNum) + "  " + m.dayNote(d)
-		lines = append(lines, row(i == m.days.cursor, cells))
+		lines = append(lines, row(mark, focused, cells))
 	}
 	title := m.cat.T("daily.title", "month", m.cat.Month(m.period))
 	if m.sortByMetric {
 		title += " · " + m.cat.T("sort.by_metric", "metric", m.metricName())
 	}
-	return m.chartAndList(p, m.metricLabel(), m.dayPoints(), m.selectedDay(), box(title, lines, p.listW))
+	list := panelBox(title, lines, p.listW, focused, m.rangeLabel(m.days.offset, page, len(rows)))
+	return m.chartAndList(p, m.metricLabel(), m.dayPoints(), m.selectedDay(), list, focused)
 }
 
 // dayNote explains the state of a day in words, not only by color.
@@ -395,6 +406,7 @@ func (m *Model) dayDetailBody(w, h int) []string {
 	if len(rows) == 0 {
 		lines = append(lines, faint(" "+m.cat.T("day.empty")))
 	}
+	// The rows open nothing, so the list scrolls without a selection.
 	page := listRows(h, 1)
 	for i := m.detailRows.offset; i < min(len(rows), m.detailRows.offset+page); i++ {
 		rt := rows[i]
@@ -402,10 +414,10 @@ func (m *Model) dayDetailBody(w, h int) []string {
 		if showShare {
 			cells += " " + padLeft(share(m.value(rt.Totals), total), colShare)
 		}
-		lines = append(lines, row(i == m.detailRows.cursor, cells))
+		lines = append(lines, row(rowPlain, false, cells))
 	}
 	title := m.cat.T("detail.day_title", "date", m.cat.Date(d.Date), "metric", m.metricName())
-	return box(title, lines, w)
+	return panelBox(title, lines, w, m.focused() == panelDayRepos, m.rangeLabel(m.detailRows.offset, page, len(rows)))
 }
 
 // --- Repositories ---
@@ -430,6 +442,7 @@ func (m *Model) reposBody(w, h int) []string {
 	}
 	nameLines := m.selectedNameLines(w - 4)
 	page := listRows(h, len(nameLines))
+	focused := m.focused() == panelRepos
 	for i := m.repos.offset; i < min(len(rows), m.repos.offset+page); i++ {
 		rp := rows[i]
 		name := padRight(m.repoName(rp.Name), nameW)
@@ -438,7 +451,11 @@ func (m *Model) reposBody(w, h int) []string {
 		}
 		cells := name + " " + padLeft(m.minutes(rp.Minutes), colNum) + " " + padLeft(m.usd(rp.Net), colNum) + " " +
 			padLeft(share(m.value(rp.Totals), total), colShare)
-		lines = append(lines, row(i == m.repos.cursor, cells))
+		mark := rowPlain
+		if i == m.repos.cursor {
+			mark = rowOpens
+		}
+		lines = append(lines, row(mark, focused, cells))
 	}
 	for _, l := range nameLines {
 		lines = append(lines, faint(l))
@@ -447,7 +464,7 @@ func (m *Model) reposBody(w, h int) []string {
 	if m.sortByName {
 		order = m.cat.T("sort.by_name")
 	}
-	return box(m.cat.T("repos.title", "count", itoa(len(rows)))+" · "+order, lines, w)
+	return panelBox(m.cat.T("repos.title", "count", itoa(len(rows)))+" · "+order, lines, w, focused, m.rangeLabel(m.repos.offset, page, len(rows)))
 }
 
 func (m *Model) repoDetailBody(w, h int) []string {
@@ -463,6 +480,7 @@ func (m *Model) repoDetailBody(w, h int) []string {
 		padLeft(m.cat.T("column.minutes"), colNum) + " " + padLeft(m.cat.T("column.net"), colNum)
 	lines := []string{faint(header)}
 	page := listRows(p.listH, 0)
+	focused := m.focused() == panelRepoDays
 	for i := m.detailRows.offset; i < min(len(r.Days), m.detailRows.offset+page); i++ {
 		d := &r.Days[i]
 		minutes, net, note := "", "", m.dayNote(d)
@@ -474,10 +492,15 @@ func (m *Model) repoDetailBody(w, h int) []string {
 			}
 		}
 		cells := padRight(m.cat.Date(d.Date), colDate) + " " + padLeft(minutes, colNum) + " " + padLeft(net, colNum) + "  " + note
-		lines = append(lines, row(i == m.detailRows.cursor, cells))
+		mark := rowPlain
+		if i == m.detailRows.cursor {
+			mark = rowSelected // the day drives the chart marker; Enter opens nothing
+		}
+		lines = append(lines, row(mark, focused, cells))
 	}
-	list := box(m.cat.T("detail.repo_title", "name", m.repoName(rp.Name)), lines, p.listW)
-	return m.chartAndList(p, m.metricLabel()+" · "+m.repoName(rp.Name), ps, m.detailRows.cursor, list)
+	list := panelBox(m.cat.T("detail.repo_title", "name", m.repoName(rp.Name)), lines, p.listW, focused,
+		m.rangeLabel(m.detailRows.offset, page, len(r.Days)))
+	return m.chartAndList(p, m.metricLabel()+" · "+m.repoName(rp.Name), ps, m.detailRows.cursor, list, focused)
 }
 
 // --- Costs ---
@@ -635,14 +658,17 @@ func (m *Model) costsBody(w, h int) []string {
 	if l.tableH == 0 {
 		return summary
 	}
-	table := box(m.cat.T("costs.breakdown"), m.costsTable(l), l.tableW)
+	page := listRows(l.tableH, l.hintLines())
+	table := panelBox(m.cat.T("costs.breakdown"), m.costsTable(l), l.tableW, m.focused() == panelCostItems,
+		m.rangeLabel(m.skus.offset, page, len(m.costRows())))
 	if l.beside {
 		return beside(summary, table, l.summaryW)
 	}
 	return append(summary, table...)
 }
 
-// costsTable lists categories, then SKUs, in the breakdown box of l.
+// costsTable lists categories, then SKUs, in the breakdown box of l. The
+// rows open nothing, so the table scrolls without a selection.
 func (m *Model) costsTable(l costsLayout) []string {
 	rows := m.costRows()
 	names := []string{m.cat.T("column.item")}
@@ -693,7 +719,7 @@ func (m *Model) costsTable(l costsLayout) []string {
 		for j := range amtW {
 			cells += " " + padLeft(amounts[j][i+1], amtW[j])
 		}
-		table = append(table, row(i == m.skus.cursor, cells+incompleteMark(cr.totals)))
+		table = append(table, row(rowPlain, false, cells+incompleteMark(cr.totals)))
 	}
 	if l.hint {
 		table = append(table, faint(m.cat.T("costs.billing_hint")))

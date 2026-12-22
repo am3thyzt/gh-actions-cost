@@ -40,9 +40,14 @@ func TestTabs(t *testing.T) {
 	if m.tab != tabRepos {
 		t.Errorf("3: tab = %d", m.tab)
 	}
-	press(m, "tab")
-	if m.tab != tabCosts {
+	// Tab moves the focus, not the tab.
+	press(m, "tab", "shift+tab")
+	if m.tab != tabRepos {
 		t.Errorf("tab key: tab = %d", m.tab)
+	}
+	press(m, "h", "l", "l")
+	if m.tab != tabCosts {
+		t.Errorf("h/l: tab = %d", m.tab)
 	}
 }
 

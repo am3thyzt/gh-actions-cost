@@ -138,45 +138,55 @@ func (m *Model) statusLine(w int) string {
 	return line
 }
 
-// keysLine lists the shortcuts that apply to the current view.
+// keysLine lists the shortcuts that apply to the current view and its
+// focused panel.
 func (m *Model) keysLine(w int) string {
 	var keys []string
 	add := func(k, label string) { keys = append(keys, bold(k)+" "+m.cat.T(label)) }
-	switch {
-	case m.help:
+	if m.help {
 		if m.helpClipped() {
 			add("↑↓", "key.scroll")
 		}
 		add("?", "key.close_help")
 		add("q", "key.quit")
-	case m.detail != detailNone:
-		add("↑↓", "key.select")
-		add("Esc", "key.back")
-		add("m", "key.metric")
-		add("g", "key.cumulative")
-		add("q", "key.quit")
-	default:
-		add("←→", "key.tabs")
-		switch m.tab {
-		case tabDaily, tabRepos:
+	} else {
+		detail := m.detail != detailNone
+		if !detail {
+			add("←→", "key.tabs")
+		}
+		if len(m.focusTargets()) > 1 {
+			add("Tab", "key.focus")
+		}
+		switch f := m.focused(); {
+		case f == panelNone:
+		case f.scrolls():
+			add("↑↓", "key.scroll")
+		default:
 			add("↑↓", "key.select")
+		}
+		if m.canOpen() {
 			add("Enter", "key.open")
+		}
+		if detail {
+			add("Esc", "key.back")
+		}
+		if !detail && m.report() != nil && (m.tab == tabDaily || m.tab == tabRepos) {
 			add("s", "key.sort")
-		case tabCosts:
-			if m.report() != nil && m.costsLayout(w, m.bodyHeight()).tableH > 0 {
-				add("↑↓", "key.scroll") // only while the breakdown is shown
-			}
-			if m.cfg.OpenBilling != nil {
-				add("b", "key.billing")
-			}
 		}
-		add("[ ]", "key.month")
+		if !detail && m.tab == tabCosts && m.cfg.OpenBilling != nil {
+			add("b", "key.billing")
+		}
+		if !detail {
+			add("[ ]", "key.month")
+		}
 		add("m", "key.metric")
-		if m.tab == tabDaily || m.tab == tabOverview {
-			add("g", "key.cumulative")
+		if m.detail == detailRepo || (!detail && (m.tab == tabDaily || m.tab == tabOverview)) {
+			add("g", "key.cumulative") // only views with a chart
 		}
-		add("r", "key.refresh")
-		add("o", "key.web")
+		if !detail {
+			add("r", "key.refresh")
+			add("o", "key.web")
+		}
 		add("?", "key.help")
 		add("q", "key.quit")
 	}
@@ -280,14 +290,19 @@ func (m *Model) helpClipped() bool {
 	return len(m.helpLines(m.width)) > boxLines(m.height-4)
 }
 
-// helpLines lists every key, then notes on time zones, reads and costs.
+// helpLines lists every key, then the text markers and notes on time
+// zones, reads and costs.
 // The cost notes also appear in Costs, which leaves them out of short
 // terminals.
 func (m *Model) helpLines(w int) []string {
 	rows := [][2]string{
-		{"← → / Tab", "help.tabs"},
+		{"← → / h l", "help.tabs"},
 		{"1-4", "help.tab_number"},
-		{"↑ ↓ / PgUp PgDn", "help.select"},
+		{"Tab / Shift+Tab", "help.focus"},
+		{"↑ ↓ / j k", "help.select"},
+		{"Ctrl+D / Ctrl+U", "help.half_page"},
+		{"PgDn PgUp / Space", "help.page"},
+		{"Home / End", "help.ends"},
 		{"Enter", "help.open"},
 		{"Esc", "help.back"},
 		{"[ ]", "help.month"},
@@ -311,7 +326,7 @@ func (m *Model) helpLines(w int) []string {
 			inner = append(inner, bold(padRight(k, keyW))+l)
 		}
 	}
-	for _, key := range []string{"help.note", "costs.note", "budget.local_only"} {
+	for _, key := range []string{"help.marks", "help.range", "help.note", "costs.note", "budget.local_only"} {
 		inner = append(inner, "")
 		inner = append(inner, wrap(m.cat.T(key), w-4)...)
 	}
@@ -320,15 +335,53 @@ func (m *Model) helpLines(w int) []string {
 
 // box draws a bordered panel w columns wide around lines.
 func box(title string, lines []string, w int) []string {
+	return panelBox(title, lines, w, false, "")
+}
+
+// border is the set of characters of a panel border.
+type border struct {
+	h, v, tl, tr, bl, br string
+	style                func(string) string
+}
+
+var (
+	// lightBorder surrounds panels without focus.
+	lightBorder = border{"─", "│", "╭", "╮", "╰", "╯", faint}
+	// heavyBorder surrounds the focused panel. The heavier lines mark the
+	// focus without relying on color.
+	heavyBorder = border{"━", "┃", "┏", "┓", "┗", "┛", func(s string) string { return s }}
+)
+
+// panelBox draws a bordered panel w columns wide around lines. A focused
+// panel has a heavy border. pos, the visible range of a clipped list,
+// goes on the bottom border when it fits.
+func panelBox(title string, lines []string, w int, focused bool, pos string) []string {
+	b := lightBorder
+	if focused {
+		b = heavyBorder
+	}
 	inner := w - 4
 	t := truncate(title, max(0, inner-2))
-	top := faint("╭─ ") + bold(t) + faint(" "+strings.Repeat("─", max(0, w-5-width(t)))+"╮")
+	top := b.style(b.tl+b.h+" ") + bold(t) + b.style(" "+strings.Repeat(b.h, max(0, w-5-width(t)))+b.tr)
 	out := []string{top}
 	for _, l := range lines {
-		out = append(out, faint("│")+" "+fit(l, inner)+" "+faint("│"))
+		out = append(out, b.style(b.v)+" "+fit(l, inner)+" "+b.style(b.v))
 	}
-	out = append(out, faint("╰"+strings.Repeat("─", max(0, w-2))+"╯"))
-	return out
+	bottom := b.style(b.bl + strings.Repeat(b.h, max(0, w-2)) + b.br)
+	if pos != "" && w-5-width(pos) >= 1 {
+		bottom = b.style(b.bl+strings.Repeat(b.h, w-5-width(pos))+" ") + pos + b.style(" "+b.h+b.br)
+	}
+	return append(out, bottom)
+}
+
+// rangeLabel shows which of n rows a window of page rows starting at
+// offset shows, or "" when all of them are visible.
+func (m *Model) rangeLabel(offset, page, n int) string {
+	if n <= page || page < 1 {
+		return ""
+	}
+	offset = clamp(offset, 0, n-page)
+	return m.cat.T("scroll.range", "first", strconv.Itoa(offset+1), "last", strconv.Itoa(offset+page), "total", strconv.Itoa(n))
 }
 
 // boxLines returns how many content lines fit in a box of total height h.
@@ -402,11 +455,30 @@ func share(part, total usage.Measure) string {
 	return i18n.Percent(p)
 }
 
-// row renders a table row. The selected row has a text marker and reverse
-// video.
-func row(selected bool, cells string) string {
-	if selected {
-		return reverse("›" + cells)
+// rowMark is how a list row shows the selection.
+type rowMark int
+
+const (
+	rowPlain    rowMark = iota // not selected
+	rowSelected                // selected; Enter opens nothing
+	rowOpens                   // selected; Enter opens its details
+)
+
+// row renders a table row. A selected row starts with a text marker, ›
+// when Enter opens its details and • otherwise, so neither relies on
+// color. It is in reverse video while its panel has the focus.
+func row(mark rowMark, focused bool, cells string) string {
+	var s string
+	switch mark {
+	case rowOpens:
+		s = "›" + cells
+	case rowSelected:
+		s = "•" + cells
+	default:
+		return " " + cells
 	}
-	return " " + cells
+	if focused {
+		return reverse(s)
+	}
+	return s
 }
