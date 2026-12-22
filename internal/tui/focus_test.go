@@ -424,7 +424,7 @@ func TestEnterOnlyWhereMarked(t *testing.T) {
 		t.Error("Enter on Costs opened a detail")
 	}
 	press(m, "2", "end")
-	if s := screen(m); strings.Contains(s, "›") || !strings.Contains(s, "•Jun 30") {
+	if s := screen(m); strings.Contains(s, "›") || !strings.Contains(s, "•Tue, Jun 30") {
 		t.Errorf("a future day is marked as opening:\n%s", s)
 	}
 	press(m, "enter")
@@ -556,7 +556,7 @@ func TestMetricSwitchKeepsSelection(t *testing.T) {
 	if day() != 3 || m.dayRows()[m.days.cursor] != 2 || m.days.cursor == 0 {
 		t.Errorf("after Esc: row %d is Jun %d", m.days.cursor, day())
 	}
-	if s := screen(m); !strings.Contains(s, "›Jun 3") {
+	if s := screen(m); !strings.Contains(s, "›Wed, Jun 3") {
 		t.Errorf("Jun 3 is not the selected row:\n%s", s)
 	}
 }

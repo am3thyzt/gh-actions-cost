@@ -256,7 +256,7 @@ func TestChartBesideListWhenWideAndShort(t *testing.T) {
 			if beside != c.beside {
 				t.Errorf("%dx%d %v: beside = %t, want %t:\n%s", c.w, c.h, keys, beside, c.beside, s)
 			}
-			mark := "›" // Enter opens the day
+			mark := "›Wed, " // Enter opens the day, and Daily shows the weekday
 			if keys[0] == "3" {
 				mark = "•" // the day of a trend only moves the chart marker
 			}
@@ -387,7 +387,7 @@ func TestResizeHintBelowTheMinimum(t *testing.T) {
 		}
 		m.Update(tea.WindowSizeMsg{Width: minWidth, Height: minHeight})
 		checkCells(t, "minimum", m.render(), minWidth, minHeight)
-		if s := screen(m); !strings.Contains(s, "›Jun 10") {
+		if s := screen(m); !strings.Contains(s, "›Wed, Jun 10") {
 			t.Errorf("%v: Daily did not come back at the minimum:\n%s", size, s)
 		}
 	}

@@ -52,11 +52,6 @@ func (m *Model) pageRows() int {
 	return 1
 }
 
-// dailyPair lays out the Daily chart and the list of days.
-func (m *Model) dailyPair(w, h int) pair {
-	return pairLayout(w, h, m.dayLen()+1, dayListW)
-}
-
 // repoTrendPair lays out a repository's chart and its list of days.
 func (m *Model) repoTrendPair(w, h int) pair {
 	n := 0
@@ -264,50 +259,6 @@ func (m *Model) dayPoints() []point {
 }
 
 // --- Daily ---
-
-func (m *Model) dailyBody(w, h int) []string {
-	if m.detail == detailDay {
-		return m.dayDetailBody(w, h)
-	}
-	r := m.report()
-	p := m.dailyPair(w, h)
-	dayTotals := func(i int) usage.Totals { return r.Days[i].Totals }
-	mins, ok := seriesOf(metricMinutes, m.cumulative, r.Days, dayTotals)
-	nets, _ := seriesOf(metricNet, m.cumulative, r.Days, dayTotals)
-	cum := ""
-	if m.cumulative {
-		cum = m.cat.T("column.cumulative_suffix")
-	}
-	header := " " + padRight(m.cat.T("column.date"), colDate) + " " +
-		padLeft(m.cat.T("column.minutes")+cum, colNum) + " " +
-		padLeft(m.cat.T("column.net")+cum, colNum) + "  " + m.cat.T("column.note")
-	lines := []string{faint(header)}
-	rows := m.dayRows()
-	page := listRows(p.listH, 0)
-	focused := m.focused() == panelDays
-	for i := m.days.offset; i < min(len(rows), m.days.offset+page); i++ {
-		d := &r.Days[rows[i]]
-		minutes, net := "", ""
-		if ok[rows[i]] {
-			minutes, net = m.minutes(mins[rows[i]]), m.usd(nets[rows[i]])
-		}
-		mark := rowPlain
-		if i == m.days.cursor {
-			mark = rowSelected
-			if d.Known() {
-				mark = rowOpens // only started days have repositories to show
-			}
-		}
-		cells := padRight(m.cat.Date(d.Date), colDate) + " " + padLeft(minutes, colNum) + " " + padLeft(net, colNum) + "  " + m.dayNote(d)
-		lines = append(lines, row(mark, focused, cells))
-	}
-	title := m.cat.T("daily.title", "month", m.cat.Month(m.period))
-	if m.sortByMetric {
-		title += " · " + m.cat.T("sort.by_metric", "metric", m.metricName())
-	}
-	list := panelBox(title, lines, p.listW, focused, m.rangeLabel(m.days.offset, page, len(rows)))
-	return m.chartAndList(p, m.metricLabel(), "", m.dayPoints(), m.selectedDay(), list, focused)
-}
 
 // dayNote explains the state of a day in words, not only by color.
 func (m *Model) dayNote(d *usage.Day) string {

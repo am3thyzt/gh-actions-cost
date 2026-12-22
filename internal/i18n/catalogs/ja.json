@@ -14,6 +14,8 @@
   "chart.daily": "日別の{metric}",
   "chart.max": "最大 {value}",
   "chart.selected": "{date}: {value}",
+  "column.cum_minutes": "累計使用分数",
+  "column.cum_net": "累計利用額",
   "column.cumulative_suffix": "（累計）",
   "column.date": "日付",
   "column.discounts": "割引額",

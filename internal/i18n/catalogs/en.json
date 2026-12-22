@@ -14,6 +14,8 @@
   "chart.daily": "Daily {metric}",
   "chart.max": "max {value}",
   "chart.selected": "{date}: {value}",
+  "column.cum_minutes": "Minutes to date",
+  "column.cum_net": "Net to date",
   "column.cumulative_suffix": " (cum.)",
   "column.date": "Date",
   "column.discounts": "Discounts",
