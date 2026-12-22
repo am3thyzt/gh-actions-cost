@@ -153,10 +153,12 @@ h1 { font-size: 1.125rem; font-weight: 600; }
 /* Layout */
 
 .main:focus { outline: none; }
-.view { display: grid; gap: .75rem; }
+/* minmax(0, 1fr) lets a column shrink below its content. The chart's SVG has a
+   fixed width, so an auto column would keep it wider than a narrow screen. */
+.view { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; }
 .split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: .75rem; align-items: start; }
-.stack { display: grid; gap: .75rem; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 @media (max-width: 56rem) {
   .split { grid-template-columns: minmax(0, 1fr); }
 }
@@ -167,7 +169,7 @@ h1 { font-size: 1.125rem; font-weight: 600; }
   padding: .75rem 1rem;
   min-width: 0;
 }
-.panel { display: grid; gap: .5rem; }
+.panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
 .panel-title { font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; }
 .card-label { color: var(--muted); }
 .card-value { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
