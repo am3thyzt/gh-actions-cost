@@ -12,17 +12,43 @@
 
 ## インストール
 
-[GitHub CLI](https://cli.github.com/)（`gh`）が必要です。個人アカウントでログインしておきます。macOS、Linux、Windows 向けのビルド済みバイナリがあるので、Go は不要です。
+[GitHub CLI](https://cli.github.com/)（`gh`）と GitHub の個人アカウントが必要です。macOS、Linux、Windows 向けのビルド済みバイナリがあるので、Go は不要です。
+
+課金情報を読めるトークンが必要ですが、GitHub CLI の標準のログインでは読めません。次のどちらかの方法で進めてください。
+
+### GitHub CLI のログインを使う
+
+一度設定すれば、どのシェルでも使えます。`user` スコープはプロフィールの書き込み権限も含むので、確認してから実行してください。
 
 ```sh
 gh auth login   # 未ログインの場合
+gh auth refresh -h github.com -s user
 gh extension install am3thyzt/gh-actions-cost
 gh actions-cost
 ```
 
-GitHub CLI の標準のログインでは課金情報を読めないため、通常は初回に権限の追加が必要です。[課金情報へのアクセス](#課金情報へのアクセス)を参照してください。
+### PAT を使う（読み取りのみ）
 
-更新と削除は次のとおりです。
+書き込み権限を与えずに使えます。`gh auth login` も不要です。
+
+1. [fine-grained PAT を作成](https://github.com/settings/personal-access-tokens/new)します。Resource owner は自分のアカウントにし、**Account permissions** の **Plan** を **Read-only** にします。ほかの権限は不要です。
+2. 次のコマンドを実行し、トークンを貼り付けて Enter を押します。トークンは画面に表示されず、シェルの履歴にも残りません。
+
+   ```sh
+   read -rs GH_TOKEN && export GH_TOKEN
+   ```
+
+   PowerShell 7.1 以降では `$env:GH_TOKEN = Read-Host -MaskInput` を使います。
+3. 同じシェルでインストールして実行します。
+
+   ```sh
+   gh extension install am3thyzt/gh-actions-cost
+   gh actions-cost
+   ```
+
+`GH_TOKEN` を設定している間、そのシェルの `gh` コマンドはすべて、保存済みのログインではなくこのトークンを使います。元に戻すには `unset GH_TOKEN` を実行します。新しいシェルで使うときは、もう一度設定してください。
+
+### 更新と削除
 
 ```sh
 gh extension upgrade actions-cost
@@ -57,20 +83,7 @@ gh actions-cost config set budget 25
 
 ## 課金情報へのアクセス
 
-対象は個人アカウントだけで、Organization には対応していません。課金情報を読めるトークンが必要です。次のどちらかを選びます。
-
-- **GitHub CLI のログインを使う。** OAuth の `user` スコープを追加します。プロフィールの書き込み権限も含むので、確認してから実行してください。範囲の狭い `read:user` では読めません。
-
-  ```sh
-  gh auth refresh -h github.com -s user
-  ```
-
-- **fine-grained PAT を使う。** 読み取りだけに絞りたい場合は、自分のアカウントを所有者にして[トークンを作成](https://github.com/settings/personal-access-tokens/new)し、Account permissions の **Plan** を **Read-only** にして `GH_TOKEN` に設定します。設定している間、そのシェルの `gh` コマンドはすべて、保存済みのログインではなくこのトークンを使います。次の方法で入力すると、トークンがシェルの履歴に残りません。
-
-  ```sh
-  read -rs GH_TOKEN && export GH_TOKEN
-  gh actions-cost
-  ```
+対象は個人アカウントだけで、Organization には対応していません。OAuth の `user` スコープを追加した GitHub CLI のログインか、**Plan** を **Read-only** にした fine-grained PAT を使います。どちらの手順も[インストール](#インストール)にあります。範囲の狭い `read:user` スコープでは読めません。classic PAT は未検証です。
 
 このツールが認証情報を変更したり、レポートを保存したりすることはありません。[認証の詳細と課金情報の制約](docs/ja/billing.md)も参照してください。
 

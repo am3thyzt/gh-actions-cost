@@ -12,17 +12,43 @@ It has a terminal UI, a local web dashboard and JSON and CSV exports, in English
 
 ## Install
 
-You need the [GitHub CLI](https://cli.github.com/) (`gh`), signed in to a personal account. Prebuilt binaries cover macOS, Linux and Windows, so Go is not required.
+You need the [GitHub CLI](https://cli.github.com/) (`gh`) and a personal GitHub account. Prebuilt binaries cover macOS, Linux and Windows, so Go is not required.
+
+The tool needs a token that can read your billing data, which a default GitHub CLI login cannot. Follow one of these two ways.
+
+### With your GitHub CLI login
+
+This keeps working in every shell. The `user` scope also grants profile write access, so review it first.
 
 ```sh
 gh auth login   # if you have not signed in yet
+gh auth refresh -h github.com -s user
 gh extension install am3thyzt/gh-actions-cost
 gh actions-cost
 ```
 
-A default GitHub CLI login cannot read billing data, so the first run usually asks for one more permission. See [Billing access](#billing-access).
+### With a personal access token (read-only)
 
-To update or remove it:
+This grants no write access and does not need `gh auth login`.
+
+1. [Create a fine-grained token](https://github.com/settings/personal-access-tokens/new) with your own account as the resource owner. Under **Account permissions**, set **Plan** to **Read-only**. No other permission is needed.
+2. Run this command, paste the token and press Enter. The token is not shown and stays out of your shell history.
+
+   ```sh
+   read -rs GH_TOKEN && export GH_TOKEN
+   ```
+
+   In PowerShell 7.1 or later, use `$env:GH_TOKEN = Read-Host -MaskInput`.
+3. Install and run the extension in the same shell.
+
+   ```sh
+   gh extension install am3thyzt/gh-actions-cost
+   gh actions-cost
+   ```
+
+While `GH_TOKEN` is set, every `gh` command in that shell uses this token instead of a saved login. Run `unset GH_TOKEN` to go back. Set it again in each new shell before you run the tool.
+
+### Update or remove
 
 ```sh
 gh extension upgrade actions-cost
@@ -57,20 +83,7 @@ Use `config set lang ja` to remember Japanese or `config set budget 25` to save 
 
 ## Billing access
 
-The tool reports on personal accounts only, not organizations. It needs a token that can read your billing data. Choose one:
-
-- **GitHub CLI login.** Add the OAuth `user` scope. It also grants profile write access, so review it first. The narrower `read:user` is not enough.
-
-  ```sh
-  gh auth refresh -h github.com -s user
-  ```
-
-- **Fine-grained personal access token.** To grant read access only, [create a token](https://github.com/settings/personal-access-tokens/new) owned by your account with the account permission **Plan: Read-only**, then set it as `GH_TOKEN`. While it is set, every `gh` command in that shell uses it instead of your saved login. This prompt keeps the token out of your shell history:
-
-  ```sh
-  read -rs GH_TOKEN && export GH_TOKEN
-  gh actions-cost
-  ```
+The tool reports on personal accounts only, not organizations. It accepts a GitHub CLI login with the OAuth `user` scope or a fine-grained token with **Plan: Read-only**; see [Install](#install) for both. The narrower `read:user` scope is not enough. Classic personal access tokens have not been tested.
 
 The tool never changes your credentials or saves reports. See [authentication details and billing limits](docs/en/billing.md).
 
