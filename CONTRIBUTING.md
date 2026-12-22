@@ -58,4 +58,10 @@ Issue と Pull Request は日本語で書いても構いません。
 
 Prefer the standard library. For new dependencies, explain the benefit, maintenance activity, license, security history, transitive dependencies and binary size impact. Around 5,000 stars is a guideline. Explain exceptions such as GitHub's official go-gh client.
 
-標準ライブラリを優先します。依存追加時は利点、保守状況、ライセンス、脆弱性への対応、間接依存、バイナリサイズへの影響を説明してください。スター約5,000件は目安です。公式の go-gh など例外には理由を添えます。
+`gh actions-cost licenses` prints the license texts of all linked modules. If a dependency change makes `TestThirdPartyLicenses` fail, regenerate the file and review the diff for new license terms:
+
+```sh
+go test ./cmd -run TestThirdPartyLicenses -update
+```
+
+標準ライブラリを優先します。依存追加時は利点、保守状況、ライセンス、脆弱性への対応、間接依存、バイナリサイズへの影響を説明してください。スター約5,000件は目安です。公式の go-gh など例外には理由を添えます。依存の変更で `TestThirdPartyLicenses` が失敗したら、上のコマンドで一覧を作り直し、新しいライセンス条件がないか差分を確認してください。
