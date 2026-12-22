@@ -293,10 +293,23 @@ func (m *Model) costDetailBody(w, h int) []string {
 	if !ok {
 		return nil
 	}
-	sum := box(m.cat.T("tui.costs.row_total"), m.costRowTotals(cr, w-4), w)
+	sum := box(m.cat.T("tui.costs.row_total"), m.costDetailTotals(cr, w-4, h), w)
 	// The list takes only the rows it needs.
 	boxH := clamp(len(m.costContribs(cr))+3, listBoxMin, max(listBoxMin, h-len(sum)))
 	return append(sum, m.costReposTable(w, boxH, &m.detailRows, m.focused() == panelCostDetail)...)
+}
+
+// costDetailTotals is the totals of breakdown row cr in w columns, short
+// enough to leave a list box below them in a body h lines high: all of
+// them, else the row and its net cost, else as many lines of those as fit.
+func (m *Model) costDetailTotals(cr costRow, w, h int) []string {
+	room := max(1, h-2-listBoxMin)
+	if lines := m.costRowTotals(cr, w); len(lines) <= room {
+		return lines
+	}
+	t := cr.totals
+	lines := wrap(m.costRowLabel(cr)+" · "+m.cat.T("tui.costs.net")+" "+m.usd(t.Net)+incompleteMark(t), w)
+	return lines[:min(len(lines), room)]
 }
 
 // costRowTotals is the quantity, gross cost, discounts, net cost and
@@ -320,7 +333,7 @@ func (m *Model) costRowTotals(cr costRow, w int) []string {
 func (m *Model) costDetailH() int {
 	h := m.bodyHeight()
 	if cr, ok := m.selectedCostRow(); ok {
-		h -= len(m.costRowTotals(cr, m.width-4)) + 2
+		h -= len(m.costDetailTotals(cr, m.width-4, h)) + 2
 	}
 	return max(listBoxMin, h)
 }

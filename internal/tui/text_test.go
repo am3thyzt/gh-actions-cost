@@ -108,13 +108,15 @@ func TestWrap(t *testing.T) {
 // Japanese text fills each line rather than breaking early at the only
 // space.
 func TestWrapFillsJapaneseLines(t *testing.T) {
-	lines := wrap("手元での比較です。GitHub の予算やアラートは読み取りも変更もしません。", 30)
-	if len(lines) < 2 || width(lines[0]) < 28 {
+	// Breaking at the only space would leave a first line of 24 of the
+	// 50 columns.
+	lines := wrap("手元での比較です。GitHub の予算やアラートは読み取りも変更もしません。", 50)
+	if len(lines) < 2 || width(lines[0]) < 48 {
 		t.Errorf("the first line is short: %q", lines)
 	}
 	for _, l := range lines {
-		if width(l) > 30 {
-			t.Errorf("%q is wider than 30", l)
+		if width(l) > 50 {
+			t.Errorf("%q is wider than 50", l)
 		}
 	}
 	if got := wrap("short words stay whole here", 12); strings.Join(got, "|") != "short words|stay whole|here" {
