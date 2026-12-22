@@ -211,7 +211,7 @@ local comparison target, independent of GitHub budgets.`,
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
 
 	addRootFlags(root, &f)
-	root.AddCommand(newConfigCmd(e))
+	root.AddCommand(newConfigCmd(e), newLicensesCmd(e))
 	return root
 }
 
