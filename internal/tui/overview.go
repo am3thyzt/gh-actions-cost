@@ -445,9 +445,23 @@ func (m *Model) snapOverviewDay() {
 }
 
 // followDay starts the day's repositories at the top when the selected
-// day changes.
+// day changes, and a day detail's SKUs when its repository changes.
 func (m *Model) followDay() {
 	if d := m.selectedDay(); d != m.dayReposOf {
 		m.dayRepos, m.dayReposOf = list{}, d
 	}
+	var owner skuOwner
+	if rt, ok := m.detailDayRepo(); ok {
+		owner = skuOwner{day: m.selectedDay(), repo: rt.Name, ok: true}
+	}
+	if owner != m.daySKUsOf {
+		m.daySKUs, m.daySKUsOf = list{}, owner
+	}
+}
+
+// skuOwner is the day and repository whose SKUs a day detail shows.
+type skuOwner struct {
+	day  int
+	repo string
+	ok   bool
 }

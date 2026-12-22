@@ -118,3 +118,79 @@ func centered(lines []string, w, h int) []string {
 	}
 	return out
 }
+
+// amountColumns fits a table of items, quantities and three amounts, such
+// as gross, discounts and net cost, in inner columns of a box. names,
+// qtys and each list of amounts start with their header. It returns the
+// width of the item, quantity and amount columns; the rows also take a
+// cursor column, a space between columns and an incomplete mark.
+//
+// Amounts are colNum columns wide when every item and quantity still
+// fits, else narrower down to their widest value, so narrow terminals
+// never cut the net cost. Item and quantity share the rest, each up to
+// its widest value, so short labels do not push the amounts away. When
+// both do not fit, items keep itemVisible characters after their indent,
+// so similar SKUs stay apart, and quantities keep their numbers; a unit
+// gives way before a name. Widths come from every row, so they stay
+// put while a table scrolls.
+func amountColumns(inner int, names, qtys []string, amounts [3][]string) (itemW, qtyW int, amtW [3]int) {
+	inner -= 1 + 2 // cursor, incomplete mark
+	itemNeed, qtyNeed := nameWidth(names, 10, 1<<20), nameWidth(qtys, 8, 1<<20)
+	used := 0
+	for pad := colNum; pad >= 0; pad-- {
+		used = 0
+		for j := range amtW {
+			amtW[j] = max(pad, nameWidth(amounts[j], 1, 1<<20))
+			used += amtW[j] + 1
+		}
+		if inner-used-1 >= itemNeed+1+qtyNeed {
+			break
+		}
+	}
+	avail := inner - used - 1
+	floor := min(itemNeed, itemFloor(names))
+	qtyW = max(min(qtyNeed, quantityFloor(qtys)), min(qtyNeed, avail-floor))
+	itemW = nameWidth(names, 10, max(10, avail-qtyW))
+	return itemW, qtyW, amtW
+}
+
+// itemVisible is how many characters of an item amountColumns keeps
+// before it shortens a quantity: enough for names such as
+// actions_windows.
+const itemVisible = 15
+
+// itemFloor is the width that shows itemVisible characters of every item
+// after the deepest indent among items.
+func itemFloor(names []string) int {
+	indent := 0
+	for _, n := range names {
+		indent = max(indent, width(n)-width(strings.TrimLeft(n, " ")))
+	}
+	return indent + itemVisible
+}
+
+// quantityFloor is the width that keeps the number of every quantity and
+// the first character of its unit, such as "1,670 M…" or "860 分".
+func quantityFloor(qtys []string) int {
+	n := 0
+	for _, q := range qtys[1:] {
+		num, _, _ := strings.Cut(q, " ")
+		n = max(n, width(num))
+	}
+	return n + 3
+}
+
+// amountTableW is the narrowest box that shows every quantity whole and
+// items of up to maxItemW columns whole, with amounts as wide as their
+// widest value.
+func amountTableW(names, qtys []string, amounts [3][]string) int {
+	w := 4 + 3 + nameWidth(names, 10, maxItemW) + 1 + nameWidth(qtys, 8, 1<<20)
+	for j := range amounts {
+		w += 1 + nameWidth(amounts[j], 1, 1<<20)
+	}
+	return w
+}
+
+// maxItemW bounds the item width that a layout reserves for a table: a
+// longer SKU name may be shortened, but never below this width.
+const maxItemW = 24

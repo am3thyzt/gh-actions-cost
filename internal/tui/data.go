@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"cmp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/am3thyzt/gh-actions-cost/internal/usage"
 )
@@ -129,6 +131,70 @@ func (m *Model) dayRepoRows() []usage.RepositoryTotals {
 		return strings.Compare(a.Name, b.Name)
 	})
 	return rows
+}
+
+// detailDayRepo returns the repository selected in an open day detail.
+func (m *Model) detailDayRepo() (usage.RepositoryTotals, bool) {
+	rows := m.dayRepoRows()
+	if m.detail != detailDay || len(rows) == 0 {
+		return usage.RepositoryTotals{}, false
+	}
+	return rows[clamp(m.detailRows.cursor, 0, len(rows)-1)], true
+}
+
+// daySKURows returns the SKU groups of repository repo on day index i, the
+// largest gross cost first, then by SKU and unit. Each group keeps its own
+// unit, so runner minutes and storage quantities are never summed.
+func (m *Model) daySKURows(i int, repo string) []*usage.Group {
+	groups := m.dayGroups(i)
+	var rows []*usage.Group
+	for j := range groups {
+		if groups[j].Repository == repo {
+			rows = append(rows, &groups[j])
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b *usage.Group) int {
+		if c := cmpMeasure(a.Gross, b.Gross); c != 0 {
+			return c
+		}
+		return cmp.Or(strings.Compare(a.SKU, b.SKU), strings.Compare(a.Unit, b.Unit))
+	})
+	return rows
+}
+
+// dayGroups returns the SKU groups of day index i, which are one run of
+// Report.Groups because they are sorted by date first.
+func (m *Model) dayGroups(i int) []usage.Group {
+	r := m.report()
+	if r == nil || i < 0 || i >= len(r.Days) {
+		return nil
+	}
+	date := r.Days[i].Date
+	cmpDate := func(g usage.Group, t time.Time) int { return g.Date.Compare(t) }
+	start, _ := slices.BinarySearchFunc(r.Groups, date, cmpDate)
+	end, _ := slices.BinarySearchFunc(r.Groups, date.AddDate(0, 0, 1), cmpDate)
+	return r.Groups[start:end]
+}
+
+// busiestRepoSKUs is the most SKU groups any repository has on day index i.
+func (m *Model) busiestRepoSKUs(i int) int {
+	n := map[string]int{}
+	most := 0
+	for _, g := range m.dayGroups(i) {
+		n[g.Repository]++
+		most = max(most, n[g.Repository])
+	}
+	return most
+}
+
+// detailSKURows returns the SKU groups of the repository selected in an
+// open day detail.
+func (m *Model) detailSKURows() []*usage.Group {
+	rt, ok := m.detailDayRepo()
+	if !ok {
+		return nil
+	}
+	return m.daySKURows(m.selectedDay(), rt.Name)
 }
 
 // detailRepository returns the repository of an open repository detail.
