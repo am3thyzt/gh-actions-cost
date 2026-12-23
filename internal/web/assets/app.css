@@ -274,14 +274,21 @@ details.values .table-wrap { max-height: 20rem; overflow: auto; margin-top: .5re
   background: var(--bg);
   box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
   font-size: 12px;
-  white-space: nowrap;
+  width: max-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
 
+.tip-row { display: flex; justify-content: space-between; gap: 1rem; margin-top: .2rem; }
+.chart-tip > div:first-child + .tip-row { border-top: 1px solid var(--border); padding-top: .25rem; }
+.tip-row strong { flex: none; font-weight: 600; }
+
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--muted); font-size: 12px; }
 .legend-item { display: inline-flex; align-items: center; gap: .375rem; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--accent); }
+.swatch-reported { background: var(--accent); }
 .swatch-provisional { border-width: 3px; border-style: dotted; }
 .swatch-warn { border-radius: 0; transform: rotate(45deg) scale(.85); background: var(--warn); border-color: var(--warn); }
 

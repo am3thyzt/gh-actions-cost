@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/am3thyzt/gh-actions-cost/compare/v0.1.0...v0.2.0) (2026-12-23)
+
+
+### Features
+
+* **web:** show top repositories in runner minute tooltips ([#75](https://github.com/am3thyzt/gh-actions-cost/issues/75)) ([e140b98](https://github.com/am3thyzt/gh-actions-cost/commit/e140b980d90dc823fd9cd3ebeb856b434983cd9a))
+
+
+### Bug Fixes
+
+* **web:** explain reported usage and simplify the chart legend ([#74](https://github.com/am3thyzt/gh-actions-cost/issues/74)) ([dde8f94](https://github.com/am3thyzt/gh-actions-cost/commit/dde8f94cc58f837ec52230b77569baacd962bdf3))
+
 ## 0.1.0 (2026-12-22)
 
 

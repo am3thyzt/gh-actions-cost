@@ -250,3 +250,35 @@ func TestDisplayForecast(t *testing.T) {
 		}
 	}
 }
+
+func TestMinuteBreakdown(t *testing.T) {
+	missing := minutesRow(3, "alpha", "", "0", "0", "0")
+	missing.missingQty = true
+	r := buildReport(t, june, testNow, []row{
+		minutesRow(1, "delta", "1", "0", "0", "0"),
+		minutesRow(1, "alpha", "10", "0", "0", "0"),
+		minutesRow(1, "gamma", "0.1", "0", "0", "0"),
+		minutesRow(1, "beta", "1", "0", "0", "0"),
+		minutesRow(1, "epsilon", "0.2", "0", "0", "0"),
+		minutesRow(2, "gamma", "12", "0", "0", "0"),
+		minutesRow(2, "", "3", "0", "0", "0"),
+		missing,
+	})
+	days := display(t, r, nil).Display.Days
+	check := func(p *pointDisplay, want ...string) {
+		t.Helper()
+		if len(p.Breakdown) != len(want) {
+			t.Fatalf("got %d rows, want %v", len(p.Breakdown), want)
+		}
+		for i, item := range p.Breakdown {
+			if got := item.Name + "=" + text(item.Minutes); got != want[i] {
+				t.Errorf("row %d = %q, want %q", i, got, want[i])
+			}
+		}
+	}
+	check(days[0].Daily, "alpha=10", "beta=1", "delta=1", "=0.3")
+	check(days[1].Daily, "gamma=12", "=3")
+	check(days[1].Cumulative, "gamma=12.1", "alpha=10", "beta=1", "=4.2")
+	check(days[2].Daily, "=<nil>")
+	check(days[3].Daily)
+}
