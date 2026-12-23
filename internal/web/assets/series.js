@@ -78,10 +78,17 @@ export function seriesChart(ctx, key, series, height, selected, onSelect, days, 
   });
 }
 
-/** Explains the point shapes in words. */
+/** Pairs each chart marker with its meaning. */
 export function legend() {
   const item = (cls, key) => h("span", { class: "legend-item" }, h("span", { class: "swatch " + cls, attrs: { "aria-hidden": "true" } }), t(key));
-  return h("p", { class: "legend" }, item("swatch-empty", "web.legend.empty"), item("swatch-provisional", "web.legend.provisional"), item("swatch-warn", "web.legend.warn"));
+  return h(
+    "p",
+    { class: "legend" },
+    item("swatch-reported", "web.legend.reported"),
+    item("swatch-empty", "web.legend.empty"),
+    item("swatch-provisional", "web.legend.provisional"),
+    item("swatch-warn", "web.legend.warn"),
+  );
 }
 
 /** The values of a series as a table, for readers who cannot see the chart. */

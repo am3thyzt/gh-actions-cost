@@ -282,6 +282,7 @@ details.values .table-wrap { max-height: 20rem; overflow: auto; margin-top: .5re
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--muted); font-size: 12px; }
 .legend-item { display: inline-flex; align-items: center; gap: .375rem; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--accent); }
+.swatch-reported { background: var(--accent); }
 .swatch-provisional { border-width: 3px; border-style: dotted; }
 .swatch-warn { border-radius: 0; transform: rotate(45deg) scale(.85); background: var(--warn); border-color: var(--warn); }
 
