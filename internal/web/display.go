@@ -1,6 +1,8 @@
 package web
 
 import (
+	"cmp"
+	"slices"
 	"time"
 
 	"github.com/am3thyzt/gh-actions-cost/internal/i18n"
@@ -41,6 +43,13 @@ type pointDisplay struct {
 	// unknown.
 	MinutesText *string `json:"minutesText"`
 	NetText     *string `json:"netText"`
+	// Only aggregate charts have a repository breakdown.
+	Breakdown []minuteRow `json:"breakdown,omitempty"`
+}
+
+type minuteRow struct {
+	Name    string  `json:"name"` // Empty for Other.
+	Minutes *string `json:"minutes"`
 }
 
 // seriesDay is one day of a chart series. A series has null in place of a
@@ -132,6 +141,12 @@ func newReportDisplay(r *usage.Report, b usage.Budget) reportDisplay {
 			Days:          newSeries(r.Days, func(i int) usage.Totals { return repo.Daily[i] }),
 		})
 	}
+	for i, day := range out.Days {
+		if day != nil {
+			day.Daily.Breakdown = minuteBreakdown(r.Repositories, out.Repositories, i, false)
+			day.Cumulative.Breakdown = minuteBreakdown(r.Repositories, out.Repositories, i, true)
+		}
+	}
 	for i := range r.SKUs {
 		s := &r.SKUs[i]
 		out.SKUs = append(out.SKUs, skuDisplay{
@@ -140,6 +155,44 @@ func newReportDisplay(r *usage.Report, b usage.Budget) reportDisplay {
 		})
 	}
 	return out
+}
+
+// minuteBreakdown ranks known repository totals before formatting. Unattributed
+// minutes and unknown amounts stay in Other, which is unknown if any are missing.
+func minuteBreakdown(repos []usage.Repository, display []repositoryDisplay, day int, cumulative bool) []minuteRow {
+	type entry struct {
+		name  string
+		point *pointDisplay
+	}
+	var ranked []entry
+	var other usage.Measure
+	for i, repo := range repos {
+		d := display[i].Days[day]
+		p := d.Daily
+		if cumulative {
+			p = d.Cumulative
+		}
+		if repo.Unattributed() || p.MinutesText == nil {
+			other = addMeasure(other, usage.Measure{Value: p.Minutes, Unknown: p.MinutesText == nil})
+		} else if !p.Minutes.IsZero() {
+			ranked = append(ranked, entry{repo.Name, p})
+		}
+	}
+	slices.SortFunc(ranked, func(a, b entry) int {
+		return cmp.Or(b.point.Minutes.Cmp(a.point.Minutes), cmp.Compare(a.name, b.name))
+	})
+	var rows []minuteRow
+	for i, e := range ranked {
+		if i < 3 {
+			rows = append(rows, minuteRow{e.name, e.point.MinutesText})
+		} else {
+			other.Value = other.Value.Add(e.point.Minutes)
+		}
+	}
+	if other.Unknown || !other.Value.IsZero() {
+		rows = append(rows, minuteRow{"", format(other, i18n.Number)})
+	}
+	return rows
 }
 
 func newValuesDisplay(t usage.Totals) valuesDisplay {

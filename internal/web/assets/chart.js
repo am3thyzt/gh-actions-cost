@@ -13,7 +13,7 @@ const cursors = new Map();
  *
  * opts.key       identifies the chart across renders
  * opts.days      report.result.daily
- * opts.values    one {value, text} per day, or null for days not started;
+ * opts.values    one {value, text, breakdown?} per day, or null for days not started;
  *                text is null for unknown values
  * opts.kind      "minutes" or "usd", for axis labels
  * opts.title     accessible name
@@ -68,16 +68,28 @@ export function lineChart(opts) {
     return parts.join(" · ");
   }
 
+  let tipDay = null;
   function showTip(i) {
     if (!geometry) {
       return;
     }
-    tip.textContent = describe(i);
+    if (tipDay === i && !tip.hidden) {
+      return;
+    }
+    tipDay = i;
+    tip.replaceChildren(h("div", { text: describe(i) }));
+    for (const row of opts.values[i]?.breakdown || []) {
+      const name = row.name || t("category.other");
+      const amount = row.minutes == null ? t("value.unknown") : row.minutes + " " + t("unit.minutes");
+      tip.append(h("div", { class: "tip-row" }, h("span", { text: name }), h("strong", { text: amount })));
+    }
     tip.hidden = false;
     const x = geometry.x(i);
     const left = Math.min(Math.max(x - tip.offsetWidth / 2, 0), Math.max(width - tip.offsetWidth, 0));
     tip.style.left = left + "px";
-    tip.style.top = "0px";
+    const y = opts.values[i] && geometry.y(opts.values[i].value);
+    const below = y != null && y < tip.offsetHeight + 8;
+    tip.style.top = below ? Math.min(y + 10, Math.max(0, opts.height - tip.offsetHeight)) + "px" : "0px";
   }
 
   function hideTip() {
@@ -85,6 +97,7 @@ export function lineChart(opts) {
   }
 
   function draw(w) {
+    hideTip();
     width = w;
     geometry = render(plot, opts, w, started);
     for (const hit of plot.querySelectorAll(".hit")) {
@@ -114,7 +127,7 @@ export function lineChart(opts) {
     const svg = plot.querySelector("svg");
     svg.append(s("line", { class: "cursor", x1: geometry.x(i), x2: geometry.x(i), y1: geometry.top, y2: geometry.bottom }));
     showTip(i);
-    live.textContent = describe(i);
+    live.textContent = tip.innerText;
   }
 
   plot.addEventListener("pointerleave", hideTip);
@@ -189,7 +202,7 @@ export function lineChart(opts) {
   return fig;
 }
 
-/** Draws the SVG into plot and returns the x scale and plot bounds. */
+/** Draws the SVG into plot and returns the scales and plot bounds. */
 function render(plot, opts, width, started) {
   const height = opts.height;
   const n = opts.days.length;
@@ -295,7 +308,7 @@ function render(plot, opts, width, started) {
     svg.append(s("rect", { class: "hit", "data-day": i, x: m.left + i * bw, y: m.top, width: bw, height: ph }));
   }
   plot.replaceChildren(svg);
-  return { x, top: m.top, bottom: m.top + ph };
+  return { x, y, top: m.top, bottom: m.top + ph };
 }
 
 /** Returns 3 to 6 evenly spaced tick values from 0 covering max. */
