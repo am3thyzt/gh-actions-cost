@@ -73,6 +73,10 @@ Without `--format`, the terminal UI starts. Use ←/→ to switch tabs, Tab to m
 
 `--web` serves the dashboard on `127.0.0.1` and opens it in your browser until you press Ctrl+C. Press `o` in the terminal UI to start it later, then `q` to quit both. `--port 9876` picks the port (the default lets the OS choose) and `--no-open` only prints the URL; `config set port` and `config set no-open true` remember them. The page has the same four views as the terminal UI, switches language without saving settings and loads nothing from the network; its assets ship in the binary.
 
+![Web dashboard demo with sample data: hover over and select a day with a spike, sort repositories by net cost, open one, then see costs, the previous month and the other language](docs/assets/web-en.gif)
+
+*Recorded with sample data.*
+
 ## Reading the report
 
 **Overview** shows metered runner minutes and net Actions cost for the UTC month; step through its chart to see each day's totals and repositories. Explore a date in **Daily**, down to the SKUs of each repository, or a project in **Repositories**. **Costs** compares daily gross and net cost, gives the discount rate and breaks the month down by billing category and SKU, including storage; select a row to see which repositories it came from. Free public runs can add minutes without adding to your bill.
