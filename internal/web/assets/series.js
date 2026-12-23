@@ -24,7 +24,11 @@ function pointText(p, state) {
 function chartValues(series, state) {
   return series.map((d) => {
     const p = point(d, state);
-    return p ? { value: Number(state.metric === "net" ? p.net : p.minutes), text: pointText(p, state) } : null;
+    if (!p) {
+      return null;
+    }
+    const net = state.metric === "net";
+    return { value: Number(net ? p.net : p.minutes), text: pointText(p, state), breakdown: net ? undefined : p.breakdown };
   });
 }
 
